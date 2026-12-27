@@ -927,7 +927,21 @@ class PermintaanBahanController extends Controller
         if (Auth::user()->role !== 'admin') {
             abort(403, 'Unauthorized');
         }
-        PermintaanBahan::query()->delete();
+        $jumlahDihapus = 0;
+        PermintaanBahan::query()->chunkById(200, function ($rows) use (&$jumlahDihapus) {
+            foreach ($rows as $row) {
+                $row->delete();
+                $jumlahDihapus++;
+            }
+        });
+        \Illuminate\Support\Facades\DB::table('activity_logs')->insert([
+            'user_id' => auth()->user()->getKey(),
+            'activity' => 'Menghapus semua permintaan bahan (' . $jumlahDihapus . ' data)',
+            'url' => request()->url(),
+            'ip_address' => request()->ip(),
+            'user_agent' => request()->header('User-Agent'),
+            'created_at' => now(),
+        ]);
         return redirect()->back()->with('success', 'Semua permintaan bahan telah dihapus. Statistik kembali 0.');
     }
 

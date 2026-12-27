@@ -8,10 +8,26 @@ use App\Models\ProgramPelatihan;
 
 class PaketController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $paket = Paket::with('programPelatihan')->latest()->paginate(10);
-        return view('paket.index', compact('paket'));
+        $cari = trim((string) $request->query('cari', ''));
+        $programId = $request->query('program_pelatihan_id');
+
+        $paket = Paket::with('programPelatihan')
+            ->when($cari !== '', function ($query) use ($cari) {
+                $query->where(function ($q) use ($cari) {
+                    $q->where('nama_paket', 'like', '%' . $cari . '%')
+                        ->orWhere('kode_paket', 'like', '%' . $cari . '%');
+                });
+            })
+            ->when($programId, fn ($query) => $query->where('program_pelatihan_id', $programId))
+            ->latest()
+            ->paginate(10)
+            ->withQueryString();
+
+        $programList = ProgramPelatihan::orderBy('nama_program')->get();
+
+        return view('paket.index', compact('paket', 'programList', 'cari', 'programId'));
     }
 
     public function create()

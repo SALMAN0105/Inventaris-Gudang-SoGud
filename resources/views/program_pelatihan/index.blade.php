@@ -22,6 +22,32 @@
                     </div>
                 @endif
 
+                <form method="GET" action="{{ route('program-pelatihan.index') }}" class="row g-2 mb-3">
+                    <div class="col-md-5">
+                        <input type="text" name="cari" class="form-control"
+                               placeholder="Cari nama atau kode program pelatihan..."
+                               value="{{ $cari ?? '' }}">
+                    </div>
+                    <div class="col-md-4">
+                        <select name="kejuruan_id" class="form-select">
+                            <option value="">Semua Kejuruan</option>
+                            @foreach($kejuruanList as $kejuruan)
+                                <option value="{{ $kejuruan->id }}" {{ (string) ($kejuruanId ?? '') === (string) $kejuruan->id ? 'selected' : '' }}>
+                                    {{ $kejuruan->nama_kejuruan }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-md-3 d-flex gap-2">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="fa fa-search"></i> Filter
+                        </button>
+                        @if(($cari ?? '') !== '' || !empty($kejuruanId))
+                            <a href="{{ route('program-pelatihan.index') }}" class="btn btn-secondary">Reset</a>
+                        @endif
+                    </div>
+                </form>
+
                 <div class="table-responsive">
                     <table class="table table-striped table-hover">
                         <thead>
@@ -62,7 +88,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="6" class="text-center">Belum ada data program pelatihan</td>
+                                    <td colspan="6" class="text-center">Tidak ada data program pelatihan yang cocok dengan filter</td>
                                 </tr>
                             @endforelse
                         </tbody>

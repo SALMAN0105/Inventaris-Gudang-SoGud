@@ -16,6 +16,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'role' => \App\Http\Middleware\CheckRole::class,
             'log.activity' => \App\Http\Middleware\ActivityLogMiddleware::class,
+            'admin.gudang' => \App\Http\Middleware\CheckAdminGudang::class,
         ]);
 
         // 2. TAMBAHKAN INI agar middleware log.activity berjalan di SEMUA halaman web

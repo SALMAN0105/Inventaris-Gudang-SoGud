@@ -76,6 +76,7 @@ class UserManagementController extends Controller
             'kejuruan_id' => 'nullable|exists:kejuruan,id',
             'program_pelatihan_id' => 'nullable|exists:program_pelatihans,id',
             'password' => 'nullable|string|min:8',
+            'is_admin_gudang' => 'nullable|boolean',
         ]);
 
         $data = [
@@ -85,6 +86,8 @@ class UserManagementController extends Controller
             'role' => $request->role, // Ini akan menyimpan 'admin', 'instruktur', atau 'super_admin'
             'kejuruan_id' => $request->kejuruan_id,
             'program_pelatihan_id' => $request->program_pelatihan_id,
+            // Tanda Admin Gudang hanya berlaku untuk role admin.
+            'is_admin_gudang' => $request->role === 'admin' && $request->boolean('is_admin_gudang'),
         ];
 
         if ($request->filled('password')) {
@@ -127,7 +130,7 @@ public function unverify($id)
         $user = User::findOrFail($id);
         
         // Tidak bisa menghapus diri sendiri
-        if (auth()->id() === $user->id) {
+        if (auth()->user()->getKey() === $user->getKey()) {
             return redirect()->route('user-management.index')->with('error', 'Tidak bisa menghapus akun sendiri.');
         }
 

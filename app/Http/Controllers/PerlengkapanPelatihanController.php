@@ -142,9 +142,8 @@ class PerlengkapanPelatihanController extends Controller
         $perlengkapan = PerlengkapanPelatihan::findOrFail($id);
         $nama_perlengkapan = $perlengkapan->nama_perlengkapan; 
         
-        if ($perlengkapan->gambar) {
-            Storage::disk('public')->delete($perlengkapan->gambar);
-        }
+        // File gambar sengaja tidak dihapus di sini: data masuk Data Terhapus
+        // dan bisa dipulihkan 30 hari. File baru dihapus saat purge permanen.
         
         $perlengkapan->delete();
         

@@ -3,9 +3,13 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use App\Models\Concerns\TracksDeletedBy;
 
 class BarangMasuk extends Model
 {
+    use SoftDeletes, TracksDeletedBy;
+
     protected $table = 'barang_masuk';
     
     protected $fillable = [

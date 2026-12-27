@@ -73,6 +73,18 @@
                             </div>
                         </div>
 
+                        <div class="row">
+                            <div class="col-md-12 mb-3">
+                                <div class="form-check">
+                                    <input type="checkbox" class="form-check-input" id="is_admin_gudang" name="is_admin_gudang" value="1"
+                                           {{ old('is_admin_gudang', $user->is_admin_gudang ?? false) ? 'checked' : '' }}>
+                                    <label class="form-check-label" for="is_admin_gudang">
+                                        Admin Gudang <small class="text-muted">(hanya berlaku untuk role Admin; memberi akses menu Log Aktivitas &amp; Data Terhapus)</small>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
                         <div class="mt-4">
                             <button type="submit" class="btn btn-primary">Update Data</button>
                             <a href="{{ route('user-management.index') }}" class="btn btn-danger">Batal</a>

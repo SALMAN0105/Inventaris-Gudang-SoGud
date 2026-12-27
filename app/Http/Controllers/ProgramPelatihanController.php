@@ -8,10 +8,26 @@ use App\Models\Kejuruan;
 
 class ProgramPelatihanController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $program = ProgramPelatihan::with('kejuruan')->latest()->paginate(10);
-        return view('program_pelatihan.index', compact('program'));
+        $cari = trim((string) $request->query('cari', ''));
+        $kejuruanId = $request->query('kejuruan_id');
+
+        $program = ProgramPelatihan::with('kejuruan')
+            ->when($cari !== '', function ($query) use ($cari) {
+                $query->where(function ($q) use ($cari) {
+                    $q->where('nama_program', 'like', '%' . $cari . '%')
+                        ->orWhere('kode_program', 'like', '%' . $cari . '%');
+                });
+            })
+            ->when($kejuruanId, fn ($query) => $query->where('kejuruan_id', $kejuruanId))
+            ->latest()
+            ->paginate(10)
+            ->withQueryString();
+
+        $kejuruanList = Kejuruan::orderBy('nama_kejuruan')->get();
+
+        return view('program_pelatihan.index', compact('program', 'kejuruanList', 'cari', 'kejuruanId'));
     }
 
     public function create()

@@ -22,6 +22,32 @@
                     </div>
                 @endif
 
+                <form method="GET" action="{{ route('paket.index') }}" class="row g-2 mb-3">
+                    <div class="col-md-5">
+                        <input type="text" name="cari" class="form-control"
+                               placeholder="Cari nama atau kode paket..."
+                               value="{{ $cari ?? '' }}">
+                    </div>
+                    <div class="col-md-4">
+                        <select name="program_pelatihan_id" class="form-select">
+                            <option value="">Semua Program Pelatihan</option>
+                            @foreach($programList as $program)
+                                <option value="{{ $program->id }}" {{ (string) ($programId ?? '') === (string) $program->id ? 'selected' : '' }}>
+                                    {{ $program->nama_program }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="col-md-3 d-flex gap-2">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="fa fa-search"></i> Filter
+                        </button>
+                        @if(($cari ?? '') !== '' || !empty($programId))
+                            <a href="{{ route('paket.index') }}" class="btn btn-secondary">Reset</a>
+                        @endif
+                    </div>
+                </form>
+
                 <div class="table-responsive">
                     <table class="table table-striped table-hover">
                         <thead>
@@ -62,7 +88,7 @@
                                 </tr>
                             @empty
                                 <tr>
-                                    <td colspan="6" class="text-center">Belum ada data paket</td>
+                                    <td colspan="6" class="text-center">Tidak ada data paket yang cocok dengan filter</td>
                                 </tr>
                             @endforelse
                         </tbody>

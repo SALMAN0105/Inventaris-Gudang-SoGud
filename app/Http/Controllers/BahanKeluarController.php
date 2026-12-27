@@ -478,7 +478,7 @@ class BahanKeluarController extends Controller
         $kode = $transaksi->kode_transaksi;
 
         // Hapus item bahan keluar terkait
-        BahanKeluar::where('transaksi_bahan_id', $transaksi->id)->delete();
+        BahanKeluar::where('transaksi_bahan_id', $transaksi->id)->get()->each->delete();
         $transaksi->delete();
 
         \Illuminate\Support\Facades\DB::table('activity_logs')->insert([

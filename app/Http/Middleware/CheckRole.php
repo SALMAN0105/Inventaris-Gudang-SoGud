@@ -10,11 +10,12 @@ class CheckRole
 {
     public function handle(Request $request, Closure $next, ...$roles): Response
     {
-        // Tambahkan baris ini untuk debugging
-        if (!in_array($request->user()->role, $roles)) {
-            die("Role Anda: " . $request->user()->role . " | Role yang diizinkan: " . implode(', ', $roles));
+        $user = $request->user();
+
+        if (! $user || ! in_array($user->role, $roles, true)) {
+            abort(403, 'Anda tidak memiliki izin untuk mengakses halaman ini.');
         }
-        
+
         return $next($request);
     }
 }

@@ -12,7 +12,7 @@ class User extends Authenticatable
 
     protected $fillable = [
         'name', 'email', 'nip', 'password', 'photo', 'role', 
-        'user_type', 'is_verified', 'kejuruan_id', 'program_pelatihan_id',
+        'user_type', 'is_verified', 'is_admin_gudang', 'kejuruan_id', 'program_pelatihan_id',
     ];
 
     /**
@@ -28,6 +28,15 @@ class User extends Authenticatable
         return $this->role === 'instruktur'; 
     }
 
+    /**
+     * Admin Gudang bukan role tersendiri: akunnya tetap role=admin,
+     * tapi ditandai is_admin_gudang. Admin biasa tidak ikut tertandai,
+     * jadi menu Log Aktivitas & Data Terhapus hanya untuk akun ini.
+     */
+    public function isAdminGudang() {
+        return $this->role === 'admin' && (bool) $this->is_admin_gudang;
+    }
+
     public function getAuthIdentifierName() { 
         return 'email'; 
     }
@@ -39,6 +48,7 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_verified' => 'boolean',
+            'is_admin_gudang' => 'boolean',
         ];
     }
     

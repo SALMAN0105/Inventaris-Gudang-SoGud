@@ -161,6 +161,26 @@
                 </p>
               </a>
             </li>
+
+            {{-- MENU KHUSUS ADMIN GUDANG (admin biasa tidak melihat ini) --}}
+            @if(auth()->user()->isAdminGudang())
+            <li class="nav-section">
+              <span class="sidebar-mini-icon"><i class="fa fa-ellipsis-h"></i></span>
+              <h4 class="text-section">Pengelolaan Sistem</h4>
+            </li>
+            <li class="nav-item {{ request()->routeIs('admin-gudang.activity-logs') ? 'active' : '' }}">
+              <a href="{{ route('admin-gudang.activity-logs') }}">
+                <i class="fas fa-history"></i>
+                <p>Log Aktivitas</p>
+              </a>
+            </li>
+            <li class="nav-item {{ request()->routeIs('admin-gudang.trash.*') ? 'active' : '' }}">
+              <a href="{{ route('admin-gudang.trash.index') }}">
+                <i class="fas fa-trash-restore"></i>
+                <p>Data Terhapus</p>
+              </a>
+            </li>
+            @endif
         @endif
 
         {{-- ========================================================= --}}

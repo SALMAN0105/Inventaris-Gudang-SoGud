@@ -27,6 +27,8 @@ use App\Http\Controllers\BarangPersediaanTransactionController;
 use App\Http\Controllers\StockReportController;
 use App\Http\Controllers\UserManagementController;
 use App\Http\Controllers\TrainingStructureController;
+use App\Http\Controllers\AdminGudangTrashController;
+use App\Http\Controllers\ActivityLogController;
 
 Route::get('/', function () {
     if (auth()->check()) {
@@ -220,7 +222,19 @@ Route::middleware('auth')->group(function () {
         });
     });
 
-   // --- 4. AKSES KHUSUS SUPER ADMIN ---
+    // --- 4. AKSES KHUSUS ADMIN GUDANG (bukan admin biasa) ---
+    // Log aktivitas (siapa menambah/menghapus, IP, nama akun, tanggal/jam)
+    // dan Data Terhapus yang bisa dipulihkan maksimal 30 hari.
+    Route::middleware('admin.gudang')->group(function () {
+        Route::get('/admin-gudang/log-aktivitas', [ActivityLogController::class, 'adminGudang'])->name('admin-gudang.activity-logs');
+        Route::get('/admin-gudang/data-terhapus', [AdminGudangTrashController::class, 'index'])->name('admin-gudang.trash.index');
+        Route::post('/admin-gudang/data-terhapus/hapus-permanen', [AdminGudangTrashController::class, 'bulkForceDelete'])->name('admin-gudang.trash.bulk-force-delete');
+        Route::get('/admin-gudang/data-terhapus/{type}/{id}', [AdminGudangTrashController::class, 'show'])->name('admin-gudang.trash.show');
+        Route::post('/admin-gudang/data-terhapus/{type}/{id}/hapus-permanen', [AdminGudangTrashController::class, 'forceDelete'])->name('admin-gudang.trash.force-delete');
+        Route::post('/admin-gudang/data-terhapus/{type}/{id}/restore', [AdminGudangTrashController::class, 'restore'])->name('admin-gudang.trash.restore');
+    });
+
+   // --- 5. AKSES KHUSUS SUPER ADMIN ---
     Route::middleware(['role:super_admin', 'log.activity'])->group(function () {
         Route::resource('user-management', UserManagementController::class);
         Route::patch('/user-management/{id}/verify', [UserManagementController::class, 'verify'])->name('user-management.verify');

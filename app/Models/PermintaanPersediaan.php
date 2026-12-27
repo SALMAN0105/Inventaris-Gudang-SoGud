@@ -3,10 +3,14 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use App\Models\Concerns\TracksDeletedBy;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 
 class PermintaanPersediaan extends Model
 {
+    use SoftDeletes, TracksDeletedBy;
+
     use HasFactory;
 
     protected $table = 'permintaan_persediaan';
