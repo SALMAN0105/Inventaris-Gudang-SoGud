@@ -34,16 +34,6 @@
                         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
                     </div>
                 @endif
-                @if ($errors->any())
-                    <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                        <ul class="mb-0">
-                            @foreach ($errors->all() as $error)
-                                <li>{{ $error }}</li>
-                            @endforeach
-                        </ul>
-                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-                    </div>
-                @endif
 
                 <!-- Informasi Umum Transaksi -->
                 <div class="row mb-4 g-3">
@@ -156,7 +146,7 @@
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach($relatedEntries as $index => $entry)
+                            @forelse($relatedEntries as $index => $entry)
                             <tr>
                                 <td class="text-center">{{ $index + 1 }}</td>
                                 <td><strong>{{ $entry->nama_bahan ?? optional($entry->bahan)->nama_bahan ?? '-' }}</strong></td>
@@ -227,7 +217,14 @@
                                     </div>
                                 </td>
                             </tr>
-                            @endforeach
+                            @empty
+                            <tr>
+                                <td colspan="8" class="text-center text-muted py-4">
+                                    <i class="fas fa-inbox fa-2x d-block mb-2 opacity-50"></i>
+                                    Tidak ada data bahan masuk pada transaksi ini.
+                                </td>
+                            </tr>
+                            @endforelse
                         </tbody>
                     </table>
                 </div>
@@ -239,15 +236,17 @@
                     <a href="{{ route('bahan-masuk.transaksi.index') }}" class="btn btn-secondary">
                         <i class="fa fa-arrow-left"></i> Kembali ke Record
                     </a>
-                    <a href="{{ route('bahan-masuk.edit', $referenceEntry->id) }}" class="btn btn-warning text-white">
-                        <i class="fa fa-edit"></i> Edit
-                    </a>
-                    <a href="{{ route('bahan-masuk.word', $referenceEntry->id) }}" class="btn btn-primary">
-                        <i class="fa fa-file-word"></i> Export Word
-                    </a>
-                    <a href="{{ route('bahan-masuk.pdf', $referenceEntry->id) }}" class="btn btn-danger">
-                        <i class="fa fa-file-pdf"></i> Export PDF
-                    </a>
+                    @if($referenceEntry->id)
+                        <a href="{{ route('bahan-masuk.edit', $referenceEntry->id) }}" class="btn btn-warning text-white">
+                            <i class="fa fa-edit"></i> Edit
+                        </a>
+                        <a href="{{ route('bahan-masuk.word', $referenceEntry->id) }}" class="btn btn-primary">
+                            <i class="fa fa-file-word"></i> Export Word
+                        </a>
+                        <a href="{{ route('bahan-masuk.pdf', $referenceEntry->id) }}" class="btn btn-danger">
+                            <i class="fa fa-file-pdf"></i> Export PDF
+                        </a>
+                    @endif
                     <a href="{{ route('bahan-masuk.bertahap', $trxId) }}" class="btn btn-success">
                         <i class="fa fa-plus-circle"></i> Bahan Masuk Bertahap
                     </a>

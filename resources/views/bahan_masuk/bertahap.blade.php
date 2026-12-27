@@ -18,17 +18,6 @@
                 </div>
             </div>
             <div class="card-body">
-                @if (isset($errors) && $errors->any())
-                    <div class="alert alert-danger alert-dismissible fade show">
-                        <ul class="mb-0">
-                            @foreach ($errors->all() as $error)
-                                <li>{{ $error }}</li>
-                            @endforeach
-                        </ul>
-                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-                    </div>
-                @endif
-
                 <!-- Ringkasan Informasi Transaksi -->
                 <div class="alert alert-info border-0 shadow-sm mb-4">
                     <div class="row">

@@ -204,6 +204,8 @@
 
             <!-- Content -->
             <div class="container-fluid px-4 py-3">
+                @include('layouts.partials.alerts')
+
                 @yield('content')
             </div>
             

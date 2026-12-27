@@ -140,7 +140,9 @@ class BahanKeluarController extends Controller
                 $allowZero
             );
             
-            \Maatwebsite\Excel\Facades\Excel::import($import, $request->file('file_excel'));
+            DB::transaction(function () use ($import, $request) {
+                \Maatwebsite\Excel\Facades\Excel::import($import, $request->file('file_excel'));
+            });
 
             if ($request->ajax() || $request->wantsJson()) {
                 return response()->json([
@@ -152,18 +154,32 @@ class BahanKeluarController extends Controller
             
             return redirect()->route($redirectRoute)->with('success', 'Data bahan keluar berhasil diimpor dan sedang menunggu verifikasi!');
         } catch (\Maatwebsite\Excel\Validators\ValidationException $e) {
-            $failures = $e->failures();
-            $errorMessages = [];
-            foreach ($failures as $failure) {
-                $errorMessages[] = 'Baris ' . $failure->row() . ': ' . implode(', ', $failure->errors());
+            if (!empty($gambarPath)) {
+                \Illuminate\Support\Facades\Storage::disk('public')->delete($gambarPath);
             }
-            $errorMsg = 'Validasi Gagal: ' . implode(' | ', $errorMessages);
+            $failuresByRow = [];
+            foreach ($e->failures() as $failure) {
+                $row = $failure->row();
+                foreach ($failure->errors() as $err) {
+                    $failuresByRow[$row][] = $err;
+                }
+            }
+            ksort($failuresByRow);
+
+            $errorMessages = [];
+            foreach ($failuresByRow as $row => $errs) {
+                $errorMessages[] = 'Baris ' . $row . ': ' . implode(' ', array_unique($errs));
+            }
 
             if ($request->ajax() || $request->wantsJson()) {
-                return response()->json(['status' => 'error', 'message' => $errorMsg], 422);
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Peringatan Input / File Tidak Valid!',
+                    'errors'  => $errorMessages,
+                ], 422);
             }
 
-            return redirect()->route($redirectRoute)->with('error', $errorMsg);
+            return redirect()->route($redirectRoute)->withErrors($errorMessages);
         } catch (\Exception $e) {
             if ($e->getMessage() === "HAS_ZERO_QUANTITY") {
                 if ($request->ajax() || $request->wantsJson()) {
@@ -299,23 +315,13 @@ class BahanKeluarController extends Controller
                 $request->validate([
                     "materials.{$key}.bahan_id" => 'required|exists:bahan,id',
                     "materials.{$key}.jumlah" => 'required|integer|min:1',
+                ], [
+                    "materials.{$key}.bahan_id.exists" => 'Peringatan: Bahan yang dipilih tidak valid atau tidak ditemukan.',
+                    "materials.{$key}.jumlah.required" => 'Peringatan: Jumlah bahan keluar wajib diisi.',
+                    "materials.{$key}.jumlah.integer" => 'Peringatan: Jumlah bahan keluar harus berupa angka bulat.',
+                    "materials.{$key}.jumlah.min" => 'Peringatan: Jumlah bahan keluar minimal 1 (tidak boleh nol atau negatif).',
                 ]);
-                
-                // Check stock availability
-                $stokMasuk = BahanMasuk::where('paket_id', $request->paket_id)
-                    ->where('bahan_id', $material['bahan_id'])
-                    ->sum(\Illuminate\Support\Facades\DB::raw('jumlah + COALESCE(sisa_peralihan, 0)'));
-                $stokKeluar = BahanKeluar::where('paket_id', $request->paket_id)
-                    ->where('bahan_id', $material['bahan_id'])
-                    ->sum('jumlah');
-                $stokTersedia = $stokMasuk - $stokKeluar;
-                
-                if ($material['jumlah'] > $stokTersedia) {
-                    return redirect()->back()
-                        ->withInput()
-                        ->withErrors(["materials.{$key}.jumlah" => "Stok tidak mencukupi untuk {$material['jumlah']} unit. Stok tersedia: {$stokTersedia}"]);
-                }
-                
+
                 $validMaterials[] = $material;
             }
         }
@@ -324,11 +330,19 @@ class BahanKeluarController extends Controller
         if (empty($validMaterials)) {
             return redirect()->back()
                 ->withInput()
-                ->withErrors(['materials' => 'Harap pilih setidaknya satu bahan dan masukkan jumlahnya.']);
+                ->with('warning', 'Peringatan: Harap pilih setidaknya satu bahan dan masukkan jumlahnya.')
+                ->withErrors(['materials' => 'Peringatan: Harap pilih setidaknya satu bahan dan masukkan jumlahnya.']);
         }
 
         $gambarPath = null;
         if ($request->hasFile('gambar')) {
+            $request->validate([
+                'gambar' => 'image|mimes:jpeg,png,jpg,gif,webp|max:2048',
+            ], [
+                'gambar.image' => 'Peringatan: File yang diunggah harus berupa gambar.',
+                'gambar.mimes' => 'Peringatan: Format file gambar harus jpeg, png, jpg, gif, atau webp.',
+                'gambar.max' => 'Peringatan: Ukuran file gambar maksimal 2 MB.',
+            ]);
             $gambarPath = $request->file('gambar')->store('bahan_keluar_images', 'public');
         }
 
@@ -337,60 +351,102 @@ class BahanKeluarController extends Controller
         $mengetahui = 'Anshari, S.Sos., M.Ak';
         $nipMengetahui = '19770731 200312 1 007';
 
-        $kodeTransaksi = TransaksiBahanKeluar::generateKodeTransaksi($request->tanggal_keluar);
-        $transaksi = TransaksiBahanKeluar::create([
-            'kode_transaksi'     => $kodeTransaksi,
-            'kejuruan_id'        => $request->kejuruan_id,
-            'paket_id'           => $request->paket_id,
-            'instruktur'         => $request->instruktur,
-            'nip_instruktur'     => $request->nip_instruktur,
-            'petugas_gudang'     => $petugasGudang,
-            'nip_petugas_gudang' => $nipPetugasGudang,
-            'mengetahui'         => $mengetahui,
-            'nip_mengetahui'     => $nipMengetahui,
-            'tanggal_transaksi'  => $request->tanggal_keluar,
-            'keterangan'         => $request->keterangan,
-            'status'             => 'menunggu',
-            'gambar'             => $gambarPath,
-        ]);
-
+        $stockErrorKey = null;
+        $stockErrorMsg = null;
+        $transaksi = null;
         $createdEntries = [];
-        
-        // Process each selected material
-        foreach ($validMaterials as $material) {
-            $bahan = Bahan::findOrFail($material['bahan_id']);
 
-            $createdEntry = BahanKeluar::create([
-                'kode_transaksi'     => $transaksi->kode_transaksi,
-                'transaksi_bahan_id' => $transaksi->id,
-                'gudang_id'          => $bahan->gudang_id !== null ? $bahan->gudang_id : null,
+        // Bungkus pengecekan stok dan penyimpanan dalam transaksi dengan row lock untuk mencegah race condition
+        DB::transaction(function () use (
+            $request, $validMaterials, $gambarPath, $petugasGudang, $nipPetugasGudang,
+            $mengetahui, $nipMengetahui, &$stockErrorKey, &$stockErrorMsg, &$transaksi, &$createdEntries
+        ) {
+            // Re-validate stock atomically with lockForUpdate()
+            foreach ($validMaterials as $idx => $material) {
+                $bahanId = $material['bahan_id'];
+                $jumlah = (int) $material['jumlah'];
+
+                $stokMasuk = BahanMasuk::where('paket_id', $request->paket_id)
+                    ->where('bahan_id', $bahanId)
+                    ->lockForUpdate()
+                    ->sum(DB::raw('jumlah + COALESCE(sisa_peralihan, 0)'));
+                $stokKeluar = BahanKeluar::where('paket_id', $request->paket_id)
+                    ->where('bahan_id', $bahanId)
+                    ->lockForUpdate()
+                    ->sum('jumlah');
+                $stokTersedia = $stokMasuk - $stokKeluar;
+
+                if ($jumlah > $stokTersedia) {
+                    $bahanObj = Bahan::find($bahanId);
+                    $namaBahan = $bahanObj ? $bahanObj->nama_bahan : "ID {$bahanId}";
+                    $stockErrorKey = "materials.{$idx}.jumlah";
+                    $stockErrorMsg = "Peringatan: Stok tidak mencukupi untuk {$namaBahan} ({$jumlah} unit). Stok tersedia: {$stokTersedia}.";
+                    return;
+                }
+            }
+
+            $kodeTransaksi = TransaksiBahanKeluar::generateKodeTransaksi($request->tanggal_keluar);
+            $transaksi = TransaksiBahanKeluar::create([
+                'kode_transaksi'     => $kodeTransaksi,
                 'kejuruan_id'        => $request->kejuruan_id,
-                'bahan_id'           => $material['bahan_id'],
                 'paket_id'           => $request->paket_id,
-                'nama_bahan'         => $bahan->nama_bahan,
-                'jumlah'             => $material['jumlah'],
-                'tanggal_keluar'     => $request->tanggal_keluar,
                 'instruktur'         => $request->instruktur,
                 'nip_instruktur'     => $request->nip_instruktur,
                 'petugas_gudang'     => $petugasGudang,
                 'nip_petugas_gudang' => $nipPetugasGudang,
                 'mengetahui'         => $mengetahui,
                 'nip_mengetahui'     => $nipMengetahui,
+                'tanggal_transaksi'  => $request->tanggal_keluar,
                 'keterangan'         => $request->keterangan,
                 'status'             => 'menunggu',
                 'gambar'             => $gambarPath,
             ]);
-            
-            $createdEntries[] = $createdEntry;
-            
-            \Illuminate\Support\Facades\DB::table('activity_logs')->insert([
-                'user_id'    => auth()->user()->id,
-                'activity'   => 'Mengeluarkan Bahan (' . $transaksi->kode_transaksi . '): ' . $bahan->nama_bahan . ' sebanyak ' . $material['jumlah'],
-                'url'        => $request->fullUrl(),
-                'ip_address' => $request->ip(),
-                'user_agent' => $request->header('User-Agent'),
-                'created_at' => now(),
-            ]);
+
+            foreach ($validMaterials as $material) {
+                $bahan = Bahan::findOrFail($material['bahan_id']);
+
+                $createdEntry = BahanKeluar::create([
+                    'kode_transaksi'     => $transaksi->kode_transaksi,
+                    'transaksi_bahan_id' => $transaksi->id,
+                    'gudang_id'          => $bahan->gudang_id !== null ? $bahan->gudang_id : null,
+                    'kejuruan_id'        => $request->kejuruan_id,
+                    'bahan_id'           => $material['bahan_id'],
+                    'paket_id'           => $request->paket_id,
+                    'nama_bahan'         => $bahan->nama_bahan,
+                    'jumlah'             => (int) $material['jumlah'],
+                    'tanggal_keluar'     => $request->tanggal_keluar,
+                    'instruktur'         => $request->instruktur,
+                    'nip_instruktur'     => $request->nip_instruktur,
+                    'petugas_gudang'     => $petugasGudang,
+                    'nip_petugas_gudang' => $nipPetugasGudang,
+                    'mengetahui'         => $mengetahui,
+                    'nip_mengetahui'     => $nipMengetahui,
+                    'keterangan'         => $request->keterangan,
+                    'status'             => 'menunggu',
+                    'gambar'             => $gambarPath,
+                ]);
+
+                $createdEntries[] = $createdEntry;
+
+                DB::table('activity_logs')->insert([
+                    'user_id'    => auth()->user()->id,
+                    'activity'   => 'Mengeluarkan Bahan (' . $transaksi->kode_transaksi . '): ' . $bahan->nama_bahan . ' sebanyak ' . $material['jumlah'],
+                    'url'        => $request->fullUrl(),
+                    'ip_address' => $request->ip(),
+                    'user_agent' => $request->header('User-Agent'),
+                    'created_at' => now(),
+                ]);
+            }
+        });
+
+        if ($stockErrorMsg) {
+            if ($gambarPath) {
+                \Illuminate\Support\Facades\Storage::disk('public')->delete($gambarPath);
+            }
+            return redirect()->back()
+                ->withInput()
+                ->with('error', $stockErrorMsg)
+                ->withErrors([$stockErrorKey => $stockErrorMsg]);
         }
 
         return redirect()->route('bahan-keluar.index')
