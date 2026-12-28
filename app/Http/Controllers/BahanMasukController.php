@@ -125,16 +125,25 @@ class BahanMasukController extends Controller
 
         // Filter and validate materials that have both bahan_id and (jumlah > 0 or sisa_peralihan > 0)
         foreach ($materials as $key => $material) {
-            if (isset($material['bahan_id'])) {
-                $jumlah = isset($material['jumlah']) ? (int) $material['jumlah'] : 0;
-                $sisa   = isset($material['sisa_peralihan']) ? (int) $material['sisa_peralihan'] : 0;
+            if (isset($material['bahan_id']) && $material['bahan_id'] !== '') {
+                $request->validate([
+                    "materials.{$key}.bahan_id" => 'required|exists:bahan,id',
+                    "materials.{$key}.jumlah" => 'nullable|integer|min:0',
+                    "materials.{$key}.sisa_peralihan" => 'nullable|integer|min:0',
+                ], [
+                    "materials.{$key}.bahan_id.exists" => 'Peringatan: Bahan yang dipilih tidak valid atau tidak ditemukan.',
+                    "materials.{$key}.jumlah.integer" => 'Peringatan: Jumlah bahan masuk harus berupa angka bulat.',
+                    "materials.{$key}.jumlah.min" => 'Peringatan: Jumlah bahan masuk tidak boleh bernilai negatif.',
+                    "materials.{$key}.sisa_peralihan.integer" => 'Peringatan: Sisa peralihan harus berupa angka bulat.',
+                    "materials.{$key}.sisa_peralihan.min" => 'Peringatan: Sisa peralihan tidak boleh bernilai negatif.',
+                ]);
+
+                $jumlah = isset($material['jumlah']) && $material['jumlah'] !== '' ? (int) $material['jumlah'] : 0;
+                $sisa   = isset($material['sisa_peralihan']) && $material['sisa_peralihan'] !== '' ? (int) $material['sisa_peralihan'] : 0;
 
                 if (($jumlah + $sisa) > 0) {
-                    $request->validate([
-                        "materials.{$key}.bahan_id" => 'required|exists:bahan,id',
-                        "materials.{$key}.jumlah"   => 'required|integer|min:0',
-                    ]);
-                    
+                    $material['jumlah'] = $jumlah;
+                    $material['sisa_peralihan'] = $sisa;
                     $validMaterials[] = $material;
                 }
             }
@@ -268,20 +277,43 @@ class BahanMasukController extends Controller
     {
         $request->validate([
             'jumlah' => 'required|integer|min:1',
+        ], [
+            'jumlah.required' => 'Peringatan: Jumlah bahan masuk wajib diisi.',
+            'jumlah.integer' => 'Peringatan: Jumlah bahan masuk harus berupa angka bulat.',
+            'jumlah.min' => 'Peringatan: Jumlah bahan masuk minimal 1 (tidak boleh nol atau negatif).',
         ]);
 
         $bahanMasuk = BahanMasuk::findOrFail($id);
         $newQuantity = (int) $request->jumlah;
 
         if ((int) $bahanMasuk->jumlah === $newQuantity) {
-            return back()->with('success', 'Jumlah bahan masuk tidak berubah.');
+            return back()->with('warning', 'Peringatan: Jumlah bahan masuk tidak berubah.');
         }
 
-        \Illuminate\Support\Facades\DB::transaction(function () use ($request, $id, $newQuantity, $bahanMasuk) {
+        $stockError = null;
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($request, $id, $newQuantity, $bahanMasuk, &$stockError) {
             $entry = BahanMasuk::whereKey($id)->lockForUpdate()->firstOrFail();
             $oldQuantity = (int) $entry->jumlah;
 
             if ($oldQuantity === $newQuantity) {
+                return;
+            }
+
+            // Cegah perubahan jumlah yang membuat stok akhir menjadi negatif
+            $otherMasuk = BahanMasuk::where('paket_id', $entry->paket_id)
+                ->where('bahan_id', $entry->bahan_id)
+                ->where('id', '!=', $entry->id)
+                ->lockForUpdate()
+                ->sum(\Illuminate\Support\Facades\DB::raw('jumlah + COALESCE(sisa_peralihan, 0)'));
+            $totalKeluar = \App\Models\BahanKeluar::where('paket_id', $entry->paket_id)
+                ->where('bahan_id', $entry->bahan_id)
+                ->sum('jumlah');
+            $newTotalMasuk = $otherMasuk + $newQuantity + (int) ($entry->sisa_peralihan ?? 0);
+
+            if ($newTotalMasuk < $totalKeluar) {
+                $minAllowed = max(1, (int) ($totalKeluar - $otherMasuk - (int) ($entry->sisa_peralihan ?? 0)));
+                $stockError = "Peringatan: Jumlah tidak dapat diubah menjadi {$newQuantity} karena akan membuat stok menjadi negatif (total keluar: {$totalKeluar}). Minimal jumlah masuk yang diperbolehkan adalah {$minAllowed}.";
                 return;
             }
 
@@ -303,6 +335,10 @@ class BahanMasukController extends Controller
                 'created_at' => now(),
             ]);
         });
+
+        if ($stockError) {
+            return back()->withInput()->with('error', $stockError)->withErrors(['jumlah' => $stockError]);
+        }
 
         return back()->with('success', 'Jumlah bahan masuk berhasil diperbarui dan riwayatnya tersimpan.');
     }
@@ -378,15 +414,28 @@ class BahanMasukController extends Controller
 
         foreach ($materials as $bahanId => $material) {
             $isSelected = isset($material['selected']) && $material['selected'] == '1';
-            $jumlah = isset($material['jumlah']) ? (int) $material['jumlah'] : 0;
-            $sisa = isset($material['sisa_peralihan']) ? (int) $material['sisa_peralihan'] : 0;
 
-            if ($isSelected && ($jumlah + $sisa) > 0) {
-                $validMaterials[] = [
-                    'bahan_id'       => $bahanId,
-                    'jumlah'         => $jumlah,
-                    'sisa_peralihan' => $sisa,
-                ];
+            if ($isSelected) {
+                $request->validate([
+                    "materials.{$bahanId}.jumlah" => 'nullable|integer|min:0',
+                    "materials.{$bahanId}.sisa_peralihan" => 'nullable|integer|min:0',
+                ], [
+                    "materials.{$bahanId}.jumlah.integer" => 'Peringatan: Jumlah bahan masuk bertahap harus berupa angka bulat.',
+                    "materials.{$bahanId}.jumlah.min" => 'Peringatan: Jumlah bahan masuk bertahap tidak boleh bernilai negatif.',
+                    "materials.{$bahanId}.sisa_peralihan.integer" => 'Peringatan: Sisa peralihan harus berupa angka bulat.',
+                    "materials.{$bahanId}.sisa_peralihan.min" => 'Peringatan: Sisa peralihan tidak boleh bernilai negatif.',
+                ]);
+
+                $jumlah = isset($material['jumlah']) && $material['jumlah'] !== '' ? (int) $material['jumlah'] : 0;
+                $sisa = isset($material['sisa_peralihan']) && $material['sisa_peralihan'] !== '' ? (int) $material['sisa_peralihan'] : 0;
+
+                if (($jumlah + $sisa) > 0) {
+                    $validMaterials[] = [
+                        'bahan_id'       => $bahanId,
+                        'jumlah'         => $jumlah,
+                        'sisa_peralihan' => $sisa,
+                    ];
+                }
             }
         }
 
@@ -562,19 +611,52 @@ class BahanMasukController extends Controller
 
     public function destroy(string $id)
     {
-        $bahanMasuk = BahanMasuk::findOrFail($id);
-        $nama_bahan = $bahanMasuk->nama_bahan;
-        
-        $bahanMasuk->delete();
-        
-        \Illuminate\Support\Facades\DB::table('activity_logs')->insert([
-            'user_id'    => auth()->user()->id,
-            'activity'   => 'Menghapus Data Bahan Masuk: ' . $nama_bahan,
-            'url'        => request()->fullUrl(),
-            'ip_address' => request()->ip(),
-            'user_agent' => request()->header('User-Agent'),
-            'created_at' => now(),
-        ]);
+        $stockError = null;
+        $namaBahan = '';
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($id, &$stockError, &$namaBahan) {
+            $bahanMasuk = BahanMasuk::whereKey($id)->lockForUpdate()->firstOrFail();
+            $namaBahan = $bahanMasuk->nama_bahan;
+
+            // Cegah penghapusan jika membuat stok akhir menjadi negatif
+            $remainingMasuk = BahanMasuk::where('paket_id', $bahanMasuk->paket_id)
+                ->where('bahan_id', $bahanMasuk->bahan_id)
+                ->where('id', '!=', $bahanMasuk->id)
+                ->lockForUpdate()
+                ->sum(\Illuminate\Support\Facades\DB::raw('jumlah + COALESCE(sisa_peralihan, 0)'));
+            $totalKeluar = \App\Models\BahanKeluar::where('paket_id', $bahanMasuk->paket_id)
+                ->where('bahan_id', $bahanMasuk->bahan_id)
+                ->sum('jumlah');
+
+            if ($remainingMasuk < $totalKeluar) {
+                $stockError = "Peringatan: Data bahan masuk '{$namaBahan}' tidak dapat dihapus karena akan membuat stok menjadi negatif (sisa masuk: {$remainingMasuk}, total keluar: {$totalKeluar}).";
+                return;
+            }
+
+            $transaksiId = $bahanMasuk->transaksi_bahan_id;
+            $bahanMasuk->delete();
+
+            // Bersihkan header transaksi jika tidak ada lagi item bahan masuk di dalamnya
+            if ($transaksiId) {
+                $remainingItems = BahanMasuk::where('transaksi_bahan_id', $transaksiId)->count();
+                if ($remainingItems === 0) {
+                    TransaksiBahanMasuk::where('id', $transaksiId)->delete();
+                }
+            }
+
+            \Illuminate\Support\Facades\DB::table('activity_logs')->insert([
+                'user_id'    => auth()->user()->id,
+                'activity'   => 'Menghapus Data Bahan Masuk: ' . $namaBahan,
+                'url'        => request()->fullUrl(),
+                'ip_address' => request()->ip(),
+                'user_agent' => request()->header('User-Agent'),
+                'created_at' => now(),
+            ]);
+        });
+
+        if ($stockError) {
+            return redirect()->back()->with('error', $stockError);
+        }
 
         return redirect()->route('bahan-masuk.index')
             ->with('success', 'Data bahan masuk berhasil dihapus');
@@ -1039,15 +1121,26 @@ class BahanMasukController extends Controller
                 $request->keterangan,
                 false
             );
-            \Maatwebsite\Excel\Facades\Excel::import($import, $request->file('file_excel'));
+            \Illuminate\Support\Facades\DB::transaction(function () use ($import, $request) {
+                \Maatwebsite\Excel\Facades\Excel::import($import, $request->file('file_excel'));
+            });
             return redirect()->route($redirectRoute)->with('success', 'Data bahan masuk berhasil diimpor!');
         } catch (\Maatwebsite\Excel\Validators\ValidationException $e) {
-            $failures = $e->failures();
-            $errorMessages = [];
-            foreach ($failures as $failure) {
-                $errorMessages[] = 'Baris ' . $failure->row() . ': ' . implode(', ', $failure->errors());
+            $failuresByRow = [];
+            foreach ($e->failures() as $failure) {
+                $row = $failure->row();
+                foreach ($failure->errors() as $err) {
+                    $failuresByRow[$row][] = $err;
+                }
             }
-            return redirect()->route($redirectRoute)->with('error', 'Validasi Gagal: ' . implode(' | ', $errorMessages));
+            ksort($failuresByRow);
+
+            $errorMessages = [];
+            foreach ($failuresByRow as $row => $errs) {
+                $errorMessages[] = 'Baris ' . $row . ': ' . implode(' ', array_unique($errs));
+            }
+
+            return redirect()->route($redirectRoute)->withErrors($errorMessages);
         } catch (\Exception $e) {
             if ($e->getMessage() === "MISSING_BAHAN") {
                 $file = $request->file('file_excel');
@@ -1134,7 +1227,9 @@ class BahanMasukController extends Controller
                 $request->keterangan,
                 true // auto_create = true
             );
-            \Maatwebsite\Excel\Facades\Excel::import($import, $fullPath);
+            \Illuminate\Support\Facades\DB::transaction(function () use ($import, $fullPath) {
+                \Maatwebsite\Excel\Facades\Excel::import($import, $fullPath);
+            });
             
             @unlink($fullPath);
             

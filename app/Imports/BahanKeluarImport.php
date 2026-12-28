@@ -165,6 +165,19 @@ class BahanKeluarImport implements ToCollection, WithHeadingRow, SkipsEmptyRows,
         ];
     }
 
+    public function customValidationMessages(): array
+    {
+        return [
+            'kejuruan.required'          => 'Kolom kejuruan wajib diisi.',
+            'program_pelatihan.required' => 'Kolom program_pelatihan wajib diisi.',
+            'kode_paket.required'        => 'Kolom kode_paket wajib diisi.',
+            'nama_bahan.required'        => 'Kolom nama_bahan wajib diisi.',
+            'jumlah.required'            => 'Kolom jumlah wajib diisi.',
+            'jumlah.numeric'             => 'Kolom jumlah harus berupa angka.',
+            'jumlah.min'                 => 'Kolom jumlah tidak boleh bernilai negatif.',
+        ];
+    }
+
     private function nullableValue($value)
     {
         return $value === null || $value === '' ? null : $value;

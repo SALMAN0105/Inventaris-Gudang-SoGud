@@ -14,11 +14,21 @@ class ActivityLogMiddleware
         // Jalankan request ke sistem terlebih dahulu (agar database terupdate)
         $response = $next($request);
 
-        // Setelah database terupdate, baru kita catat log-nya
+        // Setelah database terupdate, catat log beserta status HTTP / indikator penolakan
         if (Auth::check()) {
+            $statusCode = method_exists($response, 'getStatusCode') ? $response->getStatusCode() : 200;
+            $hasValidationError = $request->hasSession() && $request->session()->has('errors');
+            $activity = $request->method() . ' ke ' . $request->path() . ' [HTTP ' . $statusCode . ']';
+
+            if ($hasValidationError) {
+                $activity .= ' [DITOLAK: Validasi Gagal]';
+            } elseif ($statusCode >= 400) {
+                $activity .= ' [GAGAL]';
+            }
+
             DB::table('activity_logs')->insert([
                 'user_id' => Auth::user()->getKey(),
-                'activity' => $request->method() . ' ke ' . $request->path(),
+                'activity' => $activity,
                 'url' => $request->fullUrl(),
                 'ip_address' => $request->ip(),
                 'user_agent' => $request->header('User-Agent'),
