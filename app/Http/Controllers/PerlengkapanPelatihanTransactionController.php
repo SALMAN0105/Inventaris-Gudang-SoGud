@@ -274,6 +274,55 @@ class PerlengkapanPelatihanTransactionController extends Controller
         return view('perlengkapan-transactions.keluar.verifikasi', compact('transactions', 'kejuruanList', 'stats'));
     }
 
+
+    /**
+     * Verifikasi transaksi perlengkapan keluar (route PATCH .../verifikasi).
+     * Stok master hanya berubah saat status berpindah masuk/keluar
+     * "disetujui", jadi persetujuan berulang tidak mengurangi stok dua kali.
+     */
+    public function updateVerifikasiStatus(Request $request, $id)
+    {
+        $request->validate([
+            'status' => 'required|in:disetujui,ditolak',
+        ]);
+
+        $transaction = PerlengkapanPelatihanKeluar::findOrFail($id);
+        $statusLama = $transaction->status ?? 'menunggu';
+        $statusBaru = $request->status;
+
+        if ($statusLama !== $statusBaru) {
+            \Illuminate\Support\Facades\DB::transaction(function () use ($transaction, $statusLama, $statusBaru) {
+                $perlengkapan = $transaction->perlengkapanPelatihan;
+
+                if ($perlengkapan && $statusBaru === 'disetujui' && $statusLama !== 'disetujui') {
+                    $perlengkapan->decrement('jumlah', $transaction->jumlah);
+                }
+                if ($perlengkapan && $statusLama === 'disetujui' && $statusBaru !== 'disetujui') {
+                    $perlengkapan->increment('jumlah', $transaction->jumlah);
+                }
+
+                $transaction->update([
+                    'status' => $statusBaru,
+                    'approved_by' => auth()->user()->id,
+                    'tanggal_disetujui' => $statusBaru === 'disetujui' ? now() : null,
+                ]);
+            });
+
+            \Illuminate\Support\Facades\DB::table('activity_logs')->insert([
+                'user_id' => auth()->user()->id,
+                'activity' => ($statusBaru === 'disetujui' ? 'Menyetujui' : 'Menolak')
+                    . ' verifikasi perlengkapan keluar: ' . $transaction->nama_perlengkapan
+                    . ' sebanyak ' . $transaction->jumlah,
+                'url' => $request->url(),
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->header('User-Agent'),
+                'created_at' => now(),
+            ]);
+        }
+
+        return redirect()->back()->with('success', 'Status verifikasi perlengkapan keluar berhasil diperbarui.');
+    }
+
     public function verifikasiApprove($id)
     {
         $transaction = PerlengkapanPelatihanKeluar::findOrFail($id);

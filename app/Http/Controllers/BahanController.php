@@ -156,7 +156,10 @@ class BahanController extends Controller
             'gambar.max' => 'Ukuran gambar tidak boleh lebih dari 2MB.'
         ]);
 
-        $data = $request->except(['kode_bahan', 'gambar']); // Exclude kode_bahan and handle gambar separately
+        $data = $request->only([
+            'kejuruan_id', 'program_pelatihan_id', 'paket_id', 'gudang_id',
+            'spesifikasi', 'nama_bahan', 'kategori', 'satuan', 'deskripsi', 'jenis',
+        ]);
 
         if ($request->hasFile('gambar')) {
             // Delete old image if exists
@@ -178,9 +181,11 @@ class BahanController extends Controller
             unset($data['gambar']); // Don't update gambar field if no new file
         }
 
+        $bahan->update($data);
+
         \Illuminate\Support\Facades\DB::table('activity_logs')->insert([
-            'user_id'    => auth()->user()->id, 
-            'activity'   => 'Mengupdate Bahan: ' . $bahan->nama_bahan,
+            'user_id'    => auth()->user()->id,
+            'activity'   => 'Mengubah Bahan: ' . $bahan->nama_bahan,
             'url'        => $request->fullUrl(),
             'ip_address' => $request->ip(),
             'user_agent' => $request->header('User-Agent'),

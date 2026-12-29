@@ -103,7 +103,7 @@
                                         <th>Satuan</th>
                                         <th>Kondisi</th>
                                     @elseif($type == 'bahan')
-                                        <th>Nama Persediaan</th>
+                                        <th>Nama Bahan</th>
                                         <th>Stok Masuk</th>
                                         <th>Stok Keluar</th>
                                         <th>Sisa Stok</th>
@@ -145,12 +145,12 @@
                                             <span class="badge {{ $itemData['item']->kondisi == 'Baik' ? 'badge-success' : ($itemData['item']->kondisi == 'Rusak' ? 'badge-danger' : 'badge-warning') }}">{{ $itemData['item']->kondisi }}</span>
                                         </td>
                                     @elseif($type == 'bahan')
-                                        <td>{{ $itemData['item']->nama_persediaan }}</td>
+                                        <td>{{ $itemData['item']->nama_bahan }}</td>
                                         <td>{{ $itemData['incoming'] }}</td>
                                         <td>{{ $itemData['outgoing'] }}</td>
                                         <td>{{ $itemData['remaining'] }}</td>
                                         <td>{{ $itemData['item']->satuan }}</td>
-                                        <td>{{ Str::limit($itemData['item']->deskripsi, 50) }}</td>
+                                        <td>{{ Str::limit($itemData['item']->deskripsi ?? $itemData['item']->spesifikasi ?? '', 50) }}</td>
                                         <td>
                                             @if($itemData['item']->gambar)
                                                 <img src="{{ asset('storage/' . $itemData['item']->gambar) }}" alt="Gambar" width="50" height="50" style="object-fit: cover;" class="rounded">
@@ -160,19 +160,19 @@
                                         </td>
                                     @elseif($type == 'perlengkapan_pelatihan')
                                         <td>{{ $itemData['item']->nama_perlengkapan }}</td>
-                                        <td>{{ $itemData['item']->kode_perlengkapan }}</td>
+                                        <td>{{ $itemData['item']->kode_perlengkapan ?? '-' }}</td>
                                         <td>{{ $itemData['incoming'] }}</td>
                                         <td>{{ $itemData['outgoing'] }}</td>
                                         <td>{{ $itemData['remaining'] }}</td>
                                         <td>{{ $itemData['item']->satuan }}</td>
-                                        <td>{{ Str::limit($itemData['item']->keterangan, 50) }}</td>
+                                        <td>{{ Str::limit($itemData['item']->deskripsi ?? '', 50) }}</td>
                                     @elseif($type == 'barang_persediaan')
-                                        <td>{{ $itemData['item']->nama_persediaan }}</td>
+                                        <td>{{ $itemData['item']->nama_barang }}</td>
                                         <td>{{ $itemData['incoming'] }}</td>
                                         <td>{{ $itemData['outgoing'] }}</td>
                                         <td>{{ $itemData['remaining'] }}</td>
                                         <td>{{ $itemData['item']->satuan }}</td>
-                                        <td>{{ Str::limit($itemData['item']->deskripsi, 50) }}</td>
+                                        <td>{{ Str::limit($itemData['item']->deskripsi ?? $itemData['item']->spesifikasi ?? '', 50) }}</td>
                                         <td>
                                             @if($itemData['item']->gambar)
                                                 <img src="{{ asset('storage/' . $itemData['item']->gambar) }}" alt="Gambar" width="50" height="50" style="object-fit: cover;" class="rounded">

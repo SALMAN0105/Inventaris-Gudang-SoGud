@@ -135,6 +135,7 @@ class PermintaanPersediaanController extends Controller
 
     // Pastikan status diperbarui
     $jumlahDisetujui = $request->jumlah_disetujui ?? $permintaan->jumlah;
+    $statusLama = $permintaan->status;
 
     $permintaan->update([
         'status' => $request->status,
@@ -144,20 +145,28 @@ class PermintaanPersediaanController extends Controller
         'keterangan_admin' => $request->keterangan_admin
     ]);
 
-    // Logika Barang Keluar
-    if ($request->status === 'disetujui') {
-        $barang = $permintaan->barang;
-        if ($barang) {
+    // Logika Barang Keluar: stok master berkurang tepat sekali saat
+    // permintaan berpindah menjadi disetujui, dan kembali bila dibatalkan.
+    $barang = $permintaan->barang;
+    $keluarTerkait = BarangPersediaanKeluar::where('keterangan', 'like', '%permintaan persediaan ID: ' . $permintaan->id . '%')
+        ->latest('id')->first();
+
+    if ($request->status === 'disetujui' && $statusLama !== 'disetujui' && $barang) {
+        if (! $keluarTerkait) {
             BarangPersediaanKeluar::create([
                 'barang_id' => $barang->id,
                 'nama_barang' => $barang->nama_barang,
                 'jumlah' => $jumlahDisetujui,
                 'tanggal_keluar' => $permintaan->tanggal_keluar ?? now(),
                 'instruktur' => $permintaan->instruktur,
-                'keterangan' => 'Disetujui: ' . ($permintaan->keterangan_admin ?? '-'),
+                'keterangan' => 'Dibuat dari permintaan persediaan ID: ' . $permintaan->id . '. Disetujui: ' . ($permintaan->keterangan_admin ?? '-'),
                 'kejuruan_id' => $barang->kejuruan_id ?? null,
             ]);
         }
+        $barang->decrement('jumlah', $jumlahDisetujui);
+    } elseif ($request->status === 'ditolak' && $statusLama === 'disetujui' && $barang && $keluarTerkait) {
+        $barang->increment('jumlah', $keluarTerkait->jumlah);
+        $keluarTerkait->delete();
     }
 
     return redirect()->back()->with('success', 'Status berhasil diperbarui!');
@@ -238,10 +247,11 @@ class PermintaanPersediaanController extends Controller
                         'tanggal_keluar' => $permintaan->tanggal_keluar ?? now(),
                         'instruktur' => $permintaan->instruktur,
                         'gambar' => null,
-                        'keterangan' => 'Dibuat dari batch verifikasi permintaan persediaan. Permintaan ID: ' . $permintaan->id . '. ' . ($permintaan->keterangan ?? ''),
+                        'keterangan' => 'Dibuat dari batch verifikasi permintaan persediaan ID: ' . $permintaan->id . '. ' . ($permintaan->keterangan ?? ''),
                         'gudang_id' => null,
                         'kejuruan_id' => $barang->kejuruan_id ?? null,
                     ]);
+                    $barang->decrement('jumlah', $permintaan->jumlah);
                     if (!$firstExportId) {
                         $firstExportId = $created->id;
                     }

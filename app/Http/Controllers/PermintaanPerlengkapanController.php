@@ -96,6 +96,8 @@ class PermintaanPerlengkapanController extends Controller
 
         $request->validate(['status' => 'required|in:disetujui,ditolak']);
 
+        $statusLama = $permintaan->status;
+
         $permintaan->update([
             'status' => $request->status,
             'approved_by' => Auth::user()->id,
@@ -103,21 +105,54 @@ class PermintaanPerlengkapanController extends Controller
         ]);
 
         $exportId = null;
+        $perlengkapan = $permintaan->perlengkapan;
+        $keluarTerkait = PerlengkapanPelatihanKeluar::where('keterangan', 'like', '%permintaan perlengkapan ID: ' . $permintaan->id . '%')
+            ->latest('id')->first();
 
-        if ($request->status === 'disetujui') {
-            $perlengkapan = $permintaan->perlengkapan;
-            $created = PerlengkapanPelatihanKeluar::create([
-                'perlengkapan_pelatihan_id' => $perlengkapan->id,
-                'nama_perlengkapan' => $perlengkapan->nama_perlengkapan,
-                'jumlah' => $permintaan->jumlah,
-                'tanggal_keluar' => $permintaan->tanggal_keluar ?? now(),
-                'instruktur' => $permintaan->instruktur,
-                'gambar' => null,
-                'keterangan' => 'Dibuat dari permintaan perlengkapan ID: ' . $permintaan->id . '. ' . ($permintaan->keterangan ?? ''),
-                'gudang_id' => null,
-                'kejuruan_id' => $perlengkapan->kejuruan_id,
+        if ($request->status === 'disetujui' && $statusLama !== 'disetujui' && $perlengkapan) {
+            $keluarSudahDisetujui = $keluarTerkait && ($keluarTerkait->status ?? 'menunggu') === 'disetujui';
+            if ($keluarTerkait && ! $keluarSudahDisetujui) {
+                // Transaksi keluar lama dihidupkan lagi sebagai disetujui.
+                $keluarTerkait->update([
+                    'status' => 'disetujui',
+                    'approved_by' => Auth::user()->id,
+                    'tanggal_disetujui' => now(),
+                ]);
+                $exportId = $keluarTerkait->id;
+            } elseif (! $keluarTerkait) {
+                $created = PerlengkapanPelatihanKeluar::create([
+                    'perlengkapan_pelatihan_id' => $perlengkapan->id,
+                    'nama_perlengkapan' => $perlengkapan->nama_perlengkapan,
+                    'jumlah' => $permintaan->jumlah,
+                    'satuan' => $permintaan->satuan ?? $perlengkapan->satuan ?? '-',
+                    'tanggal_keluar' => $permintaan->tanggal_keluar ?? now(),
+                    'instruktur' => $permintaan->instruktur,
+                    'gambar' => null,
+                    'keterangan' => 'Dibuat dari permintaan perlengkapan ID: ' . $permintaan->id . '. ' . ($permintaan->keterangan ?? ''),
+                    'gudang_id' => null,
+                    'kejuruan_id' => $perlengkapan->kejuruan_id,
+                    // Langsung disetujui: stok dikurangi di sini tepat sekali,
+                    // verifikasi transaksi keluar tidak menguranginya lagi.
+                    'status' => 'disetujui',
+                    'approved_by' => Auth::user()->id,
+                    'tanggal_disetujui' => now(),
+                ]);
+                $exportId = $created->id;
+            } else {
+                $exportId = $keluarTerkait->id;
+            }
+            if (! $keluarSudahDisetujui) {
+                $perlengkapan->decrement('jumlah', $permintaan->jumlah);
+            }
+        } elseif ($request->status === 'ditolak' && $statusLama === 'disetujui' && $perlengkapan
+            && $keluarTerkait && ($keluarTerkait->status ?? 'menunggu') === 'disetujui') {
+            // Persetujuan dibatalkan: stok dikembalikan, transaksi ditandai ditolak.
+            $keluarTerkait->update([
+                'status' => 'ditolak',
+                'approved_by' => Auth::user()->id,
+                'tanggal_disetujui' => null,
             ]);
-            $exportId = $created->id;
+            $perlengkapan->increment('jumlah', $keluarTerkait->jumlah);
         }
 
         return redirect()->back()

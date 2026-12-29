@@ -9,6 +9,8 @@ use App\Models\PerlengkapanPelatihanKeluar;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use App\Imports\PerlengkapanPelatihanImport;
+use Maatwebsite\Excel\Facades\Excel;
 
 class PerlengkapanPelatihanController extends Controller
 {
@@ -135,6 +137,33 @@ class PerlengkapanPelatihanController extends Controller
         ]);
 
         return redirect()->route('perlengkapan-pelatihan.index')->with('success', 'Perlengkapan pelatihan berhasil diperbarui.');
+    }
+
+
+    public function import(Request $request)
+    {
+        $request->validate([
+            'file_excel' => 'required_without:file|nullable|mimes:xls,xlsx',
+            'file' => 'required_without:file_excel|nullable|mimes:xls,xlsx',
+        ], [
+            'file_excel.required_without' => 'Pilih file Excel terlebih dahulu.',
+            'file.required_without' => 'Pilih file Excel terlebih dahulu.',
+            'file_excel.mimes' => 'Format file harus .xls atau .xlsx',
+            'file.mimes' => 'Format file harus .xls atau .xlsx',
+        ]);
+
+        try {
+            Excel::import(new PerlengkapanPelatihanImport, $request->file('file_excel') ?? $request->file('file'));
+            return redirect()->route('perlengkapan-pelatihan.index')->with('success', 'Data perlengkapan pelatihan berhasil diimpor!');
+        } catch (\Maatwebsite\Excel\Validators\ValidationException $e) {
+            $errors = [];
+            foreach ($e->failures() as $failure) {
+                $errors[] = 'Baris ' . $failure->row() . ': ' . implode(', ', $failure->errors());
+            }
+            return redirect()->route('perlengkapan-pelatihan.index')->with('error', 'Validasi Gagal: ' . implode(' | ', $errors));
+        } catch (\Exception $e) {
+            return redirect()->route('perlengkapan-pelatihan.index')->with('error', 'Terjadi kesalahan saat impor: ' . $e->getMessage());
+        }
     }
 
     public function destroy($id)

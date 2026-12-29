@@ -22,6 +22,15 @@ class PerlengkapanPelatihanKeluar extends Model
         'keterangan',
         'gudang_id',
         'kejuruan_id',
+        'satuan',
+        'status',
+        'approved_by',
+        'tanggal_disetujui',
+    ];
+
+    protected $casts = [
+        'tanggal_keluar' => 'date',
+        'tanggal_disetujui' => 'datetime',
     ];
 
     public function perlengkapanPelatihan()
