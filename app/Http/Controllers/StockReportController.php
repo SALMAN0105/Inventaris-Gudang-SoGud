@@ -166,6 +166,71 @@ class StockReportController extends Controller
         ));
     }
 
+
+    // ================= DETAIL LAPORAN STOK PER JENIS =================
+    public function show(Request $request, string $type)
+    {
+        $kejuruanId = $request->kejuruan_id;
+        $programId = $request->program_pelatihan_id;
+        $paketId = $request->paket_id;
+
+        $config = [
+            'barang' => ['title' => 'Laporan Stok Barang', 'model' => Barang::class,
+                'masuk' => BarangMasuk::class, 'keluar' => BarangKeluar::class, 'fk' => 'barang_id'],
+            'bahan' => ['title' => 'Laporan Stok Bahan', 'model' => Bahan::class,
+                'masuk' => BahanMasuk::class, 'keluar' => BahanKeluar::class, 'fk' => 'bahan_id'],
+            'perlengkapan' => ['title' => 'Laporan Stok Perlengkapan Pelatihan', 'model' => PerlengkapanPelatihan::class,
+                'masuk' => PerlengkapanPelatihanMasuk::class, 'keluar' => PerlengkapanPelatihanKeluar::class, 'fk' => 'perlengkapan_pelatihan_id'],
+            'perlengkapan_pelatihan' => ['title' => 'Laporan Stok Perlengkapan Pelatihan', 'model' => PerlengkapanPelatihan::class,
+                'masuk' => PerlengkapanPelatihanMasuk::class, 'keluar' => PerlengkapanPelatihanKeluar::class, 'fk' => 'perlengkapan_pelatihan_id'],
+            'persediaan' => ['title' => 'Laporan Stok Barang Persediaan', 'model' => BarangPersediaan::class,
+                'masuk' => BarangPersediaanMasuk::class, 'keluar' => BarangPersediaanKeluar::class, 'fk' => 'barang_id'],
+            'barang_persediaan' => ['title' => 'Laporan Stok Barang Persediaan', 'model' => BarangPersediaan::class,
+                'masuk' => BarangPersediaanMasuk::class, 'keluar' => BarangPersediaanKeluar::class, 'fk' => 'barang_id'],
+        ];
+
+        abort_unless(isset($config[$type]), 404);
+        $cfg = $config[$type];
+        $title = $cfg['title'];
+
+        $query = $cfg['model']::query();
+        if ($type === 'bahan') {
+            if ($kejuruanId) $query->where('kejuruan_id', $kejuruanId);
+            if ($programId) $query->where('program_pelatihan_id', $programId);
+            if ($paketId) $query->where('paket_id', $paketId);
+        }
+
+        $data = $query->paginate(10)->through(function ($item) use ($cfg, $type) {
+            $incoming = $type === 'bahan'
+                ? $cfg['masuk']::where($cfg['fk'], $item->id)->sum(\Illuminate\Support\Facades\DB::raw('jumlah + COALESCE(sisa_peralihan, 0)'))
+                : $cfg['masuk']::where($cfg['fk'], $item->id)->sum('jumlah');
+            $outgoing = $cfg['keluar']::where($cfg['fk'], $item->id)->sum('jumlah');
+
+            return [
+                'item' => $item,
+                'incoming' => $incoming,
+                'outgoing' => $outgoing,
+                'remaining' => $incoming - $outgoing,
+            ];
+        })->appends($request->query());
+
+        // View memakai nama jenis lama untuk dua tab ini.
+        $viewType = match ($type) {
+            'perlengkapan' => 'perlengkapan_pelatihan',
+            'persediaan' => 'barang_persediaan',
+            default => $type,
+        };
+
+        return view('reports.stock.show', [
+            'title' => $title,
+            'type' => $viewType,
+            'data' => $data,
+            'kejuruanId' => $kejuruanId,
+            'programId' => $programId,
+            'paketId' => $paketId,
+        ]);
+    }
+
     // ================= FUNGSI EXPORT EXCEL =================
     public function exportExcel(Request $request)
     {
@@ -231,12 +296,10 @@ class StockReportController extends Controller
             });
         }
 
-        return view('reports.stock.excel', compact('data', 'activeTab'))
-            ->withHeaders([
-                'Content-Type' => 'application/vnd.ms-excel',
-                'Content-Disposition' => 'attachment; filename="' . $filename . '.xls"',
-                'Pragma' => 'no-cache',
-                'Expires' => '0'
-            ]);
+        return response()->view('reports.stock.excel', compact('data', 'activeTab'))
+            ->header('Content-Type', 'application/vnd.ms-excel')
+            ->header('Content-Disposition', 'attachment; filename="' . $filename . '.xls"')
+            ->header('Pragma', 'no-cache')
+            ->header('Expires', '0');
     }
 }
