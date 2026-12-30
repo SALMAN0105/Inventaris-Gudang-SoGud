@@ -30,12 +30,12 @@
                 @csrf
                 <div class="mb-3">
                     <label class="form-label font-weight-bold">Format master tujuan</label>
-                    <select name="format" class="form-select" required>
+                    <select name="format" id="format-tujuan" class="form-select" required>
                         @foreach($formats as $key => $format)
                             <option value="{{ $key }}" {{ old('format', 'bahan') === $key ? 'selected' : '' }}>{{ $format['label'] }}</option>
                         @endforeach
                     </select>
-                    <small class="text-muted">Pilih sesuai menu import yang akan dipakai. Kolom kategori/lokasi/kode barang hanya dipakai untuk format Barang Persediaan.</small>
+                    <small class="text-muted">Pilih sesuai menu import yang akan dipakai. Isian di tiap sheet menyesuaikan format ini, yang tidak dipakai tidak ditampilkan.</small>
                 </div>
 
                 @foreach($sheets as $i => $sheet)
@@ -58,44 +58,44 @@
 
                             @if($sheet['ada_tabel'])
                                 <div class="row g-2">
-                                    <div class="col-md-3">
+                                    <div class="col-md-3" data-format-field="bahan,bahan_masuk,bahan_keluar">
                                         <label class="form-label">Kejuruan</label>
                                         <input type="text" class="form-control" name="sheet[{{ $i }}][kejuruan]"
                                                value="{{ old("sheet.$i.kejuruan", $sheet['kejuruan'] ?? '') }}"
                                                placeholder="Nama kejuruan">
                                     </div>
-                                    <div class="col-md-3">
+                                    <div class="col-md-3" data-format-field="bahan,bahan_masuk,bahan_keluar">
                                         <label class="form-label">Program Pelatihan</label>
                                         <input type="text" class="form-control" name="sheet[{{ $i }}][program]"
                                                value="{{ old("sheet.$i.program", $sheet['program'] ?? '') }}"
                                                placeholder="Nama program pelatihan">
                                     </div>
-                                    <div class="col-md-2">
+                                    <div class="col-md-2" data-format-field="bahan,bahan_masuk,bahan_keluar">
                                         <label class="form-label">Kode Paket</label>
                                         <input type="text" class="form-control" name="sheet[{{ $i }}][kode_paket]"
                                                value="{{ old("sheet.$i.kode_paket") }}"
                                                placeholder="Kode paket sheet ini">
                                     </div>
-                                    <div class="col-md-4">
-                                        <label class="form-label">Deskripsi (format Bahan)</label>
+                                    <div class="col-md-4" data-format-field="bahan">
+                                        <label class="form-label">Deskripsi</label>
                                         <input type="text" class="form-control" name="sheet[{{ $i }}][deskripsi]"
                                                value="{{ old("sheet.$i.deskripsi", $sheet['program'] ?? '') }}">
                                     </div>
-                                    <div class="col-md-3">
-                                        <label class="form-label">Kategori (format Persediaan)</label>
+                                    <div class="col-md-3" data-format-field="persediaan">
+                                        <label class="form-label">Kategori</label>
                                         <select class="form-select" name="sheet[{{ $i }}][kategori]">
                                             @foreach($kategoriPersediaan as $kategori)
                                                 <option value="{{ $kategori }}" {{ old("sheet.$i.kategori", 'Perlengkapan Lainnya') === $kategori ? 'selected' : '' }}>{{ $kategori }}</option>
                                             @endforeach
                                         </select>
                                     </div>
-                                    <div class="col-md-3">
-                                        <label class="form-label">Lokasi (format Persediaan)</label>
+                                    <div class="col-md-3" data-format-field="persediaan">
+                                        <label class="form-label">Lokasi</label>
                                         <input type="text" class="form-control" name="sheet[{{ $i }}][lokasi]"
                                                value="{{ old("sheet.$i.lokasi", 'Gudang') }}">
                                     </div>
-                                    <div class="col-md-3">
-                                        <label class="form-label">Kode Barang (format Persediaan)</label>
+                                    <div class="col-md-3" data-format-field="persediaan">
+                                        <label class="form-label">Kode Barang</label>
                                         <input type="text" class="form-control" name="sheet[{{ $i }}][kode_barang]"
                                                value="{{ old("sheet.$i.kode_barang") }}"
                                                placeholder="Boleh dikosongkan">
@@ -114,4 +114,18 @@
         </div>
     </div>
 </div>
+<script>
+    (function () {
+        var select = document.getElementById('format-tujuan');
+        function sesuaikan() {
+            document.querySelectorAll('[data-format-field]').forEach(function (el) {
+                var cocok = el.getAttribute('data-format-field').split(',').indexOf(select.value) !== -1;
+                el.style.display = cocok ? '' : 'none';
+                el.querySelectorAll('input, select').forEach(function (input) { input.disabled = !cocok; });
+            });
+        }
+        select.addEventListener('change', sesuaikan);
+        sesuaikan();
+    })();
+</script>
 @endsection
