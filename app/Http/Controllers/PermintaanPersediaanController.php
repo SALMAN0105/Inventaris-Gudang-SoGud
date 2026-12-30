@@ -6,7 +6,10 @@ use App\Models\PermintaanPersediaan;
 use App\Models\BarangPersediaan;
 use App\Models\BarangPersediaanMasuk;
 use App\Models\BarangPersediaanKeluar;
+use App\Exceptions\StokTidakCukupException;
+use App\Support\StokGuard;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 
 class PermintaanPersediaanController extends Controller
@@ -133,6 +136,8 @@ class PermintaanPersediaanController extends Controller
         'keterangan_admin' => 'nullable|string'
     ]);
 
+    try {
+        return DB::transaction(function () use ($request, $permintaan) {
     // Pastikan status diperbarui
     $jumlahDisetujui = $request->jumlah_disetujui ?? $permintaan->jumlah;
     $statusLama = $permintaan->status;
@@ -163,13 +168,17 @@ class PermintaanPersediaanController extends Controller
                 'kejuruan_id' => $barang->kejuruan_id ?? null,
             ]);
         }
-        $barang->decrement('jumlah', $jumlahDisetujui);
+        StokGuard::kurangiMaster($barang, (int) $jumlahDisetujui, $barang->nama_barang);
     } elseif ($request->status === 'ditolak' && $statusLama === 'disetujui' && $barang && $keluarTerkait) {
         $barang->increment('jumlah', $keluarTerkait->jumlah);
         $keluarTerkait->delete();
     }
 
     return redirect()->back()->with('success', 'Status berhasil diperbarui!');
+        });
+    } catch (StokTidakCukupException $e) {
+        return redirect()->back()->with('error', $e->getMessage());
+    }
 }
 
     public function verifikasi()
@@ -229,6 +238,8 @@ class PermintaanPersediaanController extends Controller
         $request->validate(['status' => 'required|in:disetujui,ditolak']);
         $items = PermintaanPersediaan::with('barang')->where('batch_code', $batch)->where('status', 'menunggu')->get();
         $firstExportId = null;
+        try {
+            return DB::transaction(function () use ($request, $items, $firstExportId) {
         foreach ($items as $permintaan) {
             $permintaan->update([
                 'status' => $request->status,
@@ -251,7 +262,7 @@ class PermintaanPersediaanController extends Controller
                         'gudang_id' => null,
                         'kejuruan_id' => $barang->kejuruan_id ?? null,
                     ]);
-                    $barang->decrement('jumlah', $permintaan->jumlah);
+                    StokGuard::kurangiMaster($barang, (int) $permintaan->jumlah, $barang->nama_barang);
                     if (!$firstExportId) {
                         $firstExportId = $created->id;
                     }
@@ -260,6 +271,10 @@ class PermintaanPersediaanController extends Controller
         }
         return redirect()->back()->with('success', 'Status batch permintaan persediaan diperbarui.')
             ->with('export_docx_id', $firstExportId);
+            });
+        } catch (StokTidakCukupException $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        }
     }
 
     public function exportBatchRequestDocx(string $batch)

@@ -16,6 +16,8 @@ use App\Models\PerlengkapanPelatihan;
 use App\Models\TransaksiBahanKeluar;
 use App\Models\TransaksiBahanMasuk;
 use App\Models\User;
+use App\Exceptions\StokTidakCukupException;
+use App\Support\StokGuard;
 use App\Support\TrashPurger;
 use App\Support\TrashRegistry;
 use Illuminate\Http\Request;
@@ -437,9 +439,13 @@ class AdminGudangTrashController extends Controller
             return back()->with('error', 'Data sudah lewat ' . TrashRegistry::RETENTION_DAYS . ' hari dan tidak bisa dipulihkan lagi.');
         }
 
-        DB::transaction(function () use ($type, $model) {
-            $this->restoreWithStockAdjustment($type, $model);
-        });
+        try {
+            DB::transaction(function () use ($type, $model) {
+                $this->restoreWithStockAdjustment($type, $model);
+            });
+        } catch (StokTidakCukupException $e) {
+            return back()->with('error', 'Data tidak dapat dipulihkan. ' . $e->getMessage());
+        }
 
         DB::table('activity_logs')->insert([
             'user_id' => auth()->user()->getKey(),
@@ -466,7 +472,10 @@ class AdminGudangTrashController extends Controller
                 break;
 
             case 'persediaan-keluar':
-                BarangPersediaan::withTrashed()->find($model->barang_id)?->decrement('jumlah', $model->jumlah);
+                $master = BarangPersediaan::withTrashed()->find($model->barang_id);
+                if ($master) {
+                    StokGuard::kurangiMaster($master, (int) $model->jumlah, $master->nama_barang);
+                }
                 break;
 
             case 'perlengkapan-masuk':
@@ -475,7 +484,10 @@ class AdminGudangTrashController extends Controller
 
             case 'perlengkapan-keluar':
                 if (($model->status ?? null) === 'disetujui') {
-                    PerlengkapanPelatihan::withTrashed()->find($model->perlengkapan_pelatihan_id)?->decrement('jumlah', $model->jumlah);
+                    $master = PerlengkapanPelatihan::withTrashed()->find($model->perlengkapan_pelatihan_id);
+                    if ($master) {
+                        StokGuard::kurangiMaster($master, (int) $model->jumlah, $master->nama_perlengkapan);
+                    }
                 }
                 break;
 
@@ -484,6 +496,7 @@ class AdminGudangTrashController extends Controller
                 break;
 
             case 'transaksi-bahan-keluar':
+                $this->pastikanRestoreKeluarCukup($model);
                 $this->restoreTransaksiItems(BahanKeluar::class, $model);
                 break;
 
@@ -492,6 +505,10 @@ class AdminGudangTrashController extends Controller
                 break;
 
             case 'bahan-keluar':
+                $bahan = Bahan::withTrashed()->find($model->bahan_id);
+                if ($bahan) {
+                    StokGuard::pastikanKeluarBahan($bahan, (int) $model->jumlah);
+                }
                 $this->restoreTransaksiParent(TransaksiBahanKeluar::class, $model);
                 break;
         }
@@ -520,6 +537,26 @@ class AdminGudangTrashController extends Controller
             ->when($transaksi->deleted_by, fn ($q) => $q->where('deleted_by', $transaksi->deleted_by))
             ->get()
             ->each(fn ($item) => $item->restore());
+    }
+
+    /** Item bahan keluar yang dipulihkan bersama record-nya tidak boleh membuat stok minus. */
+    private function pastikanRestoreKeluarCukup($transaksi): void
+    {
+        $items = BahanKeluar::onlyTrashed()
+            ->where('transaksi_bahan_id', $transaksi->getKey())
+            ->whereBetween('deleted_at', [
+                $transaksi->deleted_at->copy()->subMinutes(2),
+                $transaksi->deleted_at->copy()->addMinutes(2),
+            ])
+            ->when($transaksi->deleted_by, fn ($q) => $q->where('deleted_by', $transaksi->deleted_by))
+            ->get();
+
+        foreach ($items->groupBy('bahan_id') as $bahanId => $group) {
+            $bahan = Bahan::withTrashed()->find($bahanId);
+            if ($bahan) {
+                StokGuard::pastikanKeluarBahan($bahan, (int) $group->sum('jumlah'));
+            }
+        }
     }
 
     /**

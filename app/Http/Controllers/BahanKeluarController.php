@@ -361,10 +361,14 @@ class BahanKeluarController extends Controller
             $request, $validMaterials, $gambarPath, $petugasGudang, $nipPetugasGudang,
             $mengetahui, $nipMengetahui, &$stockErrorKey, &$stockErrorMsg, &$transaksi, &$createdEntries
         ) {
-            // Re-validate stock atomically with lockForUpdate()
+            // Re-validate stock atomically with lockForUpdate().
+            // Bahan yang sama bisa muncul dua kali: jumlahkan dulu agar
+            // totalnya tidak melebihi stok (stok tidak boleh minus).
+            $sudahDihitung = [];
             foreach ($validMaterials as $idx => $material) {
                 $bahanId = $material['bahan_id'];
-                $jumlah = (int) $material['jumlah'];
+                $jumlah = (int) $material['jumlah'] + ($sudahDihitung[$bahanId] ?? 0);
+                $sudahDihitung[$bahanId] = $jumlah;
 
                 $stokMasuk = BahanMasuk::where('paket_id', $request->paket_id)
                     ->where('bahan_id', $bahanId)

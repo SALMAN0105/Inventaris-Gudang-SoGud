@@ -4,7 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\PermintaanBahan;
 use App\Models\Bahan;
+use App\Exceptions\StokTidakCukupException;
+use App\Support\StokGuard;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 
 class PermintaanBahanController extends Controller
@@ -146,6 +149,8 @@ class PermintaanBahanController extends Controller
             'status' => 'required|in:disetujui,ditolak',
         ]);
 
+        try {
+            return DB::transaction(function () use ($request, $permintaanBahan) {
         // Jika status berubah dari disetujui ke ditolak, update status bahan_keluar terkait
         if ($permintaanBahan->status === 'disetujui' && $request->status === 'ditolak') {
             // Update status entri terkait di bahan_keluar jika ada (berdasarkan permintaan_bahan_id di kolom keterangan)
@@ -176,6 +181,7 @@ class PermintaanBahanController extends Controller
             } else {
                 // Buat entri baru karena sebelumnya mungkin dihapus
                 $bahan = $permintaanBahan->bahan;
+                StokGuard::pastikanKeluarBahan($bahan, (int) $permintaanBahan->jumlah);
                 
                 $bahanKeluar = \App\Models\BahanKeluar::create([
                     'gudang_id' => $bahan->gudang_id,
@@ -205,6 +211,16 @@ class PermintaanBahanController extends Controller
         if ($request->status === 'disetujui') {
             // Ambil data bahan yang diminta
             $bahan = $permintaanBahan->bahan;
+
+            $keluarTerkait = \App\Models\BahanKeluar::where('keterangan', 'LIKE', '%Permintaan ID: ' . $permintaanBahan->id . '%')
+                             ->first();
+            if ($keluarTerkait) {
+                // Sudah ada bahan keluar dari persetujuan sebelumnya:
+                // hidupkan lagi, jangan buat dobel dan jangan kurangi stok lagi.
+                $keluarTerkait->update(['status' => 'disetujui', 'tanggal_keluar' => now()]);
+                $exportId = $keluarTerkait->id;
+            } else {
+            StokGuard::pastikanKeluarBahan($bahan, (int) $permintaanBahan->jumlah);
             
             // Buat entri baru di bahan_keluar
             $bahanKeluar = \App\Models\BahanKeluar::create([
@@ -227,6 +243,7 @@ class PermintaanBahanController extends Controller
             $permintaanBahan->update([
                 'keterangan' => $permintaanBahan->keterangan . ' (Linked to Distribution ID: ' . $bahanKeluar->id . ')'
             ]);
+            }
         }
         
         // Jika permintaan ditolak dan sebelumnya disetujui, perbarui status bahan_keluar terkait
@@ -246,6 +263,10 @@ class PermintaanBahanController extends Controller
         return redirect()->route('permintaan-bahan.verifikasi')
             ->with('success', 'Status permintaan bahan berhasil diperbarui.')
             ->with('export_docx_id', $exportId);
+            });
+        } catch (StokTidakCukupException $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        }
     }
 
     public function verifikasi()
@@ -303,6 +324,11 @@ class PermintaanBahanController extends Controller
 
         $pending = PermintaanBahan::with('bahan')->where('status', 'menunggu')->get();
         $firstExportId = null;
+        try {
+            return DB::transaction(function () use ($request, $pending, $firstExportId) {
+                if ($request->status === 'disetujui') {
+                    $this->pastikanStokPermintaanCukup($pending);
+                }
 
         foreach ($pending as $permintaan) {
             $permintaan->update([
@@ -337,6 +363,10 @@ class PermintaanBahanController extends Controller
         return redirect()->route('permintaan-bahan.verifikasi')
             ->with('success', 'Semua permintaan menunggu telah diperbarui.')
             ->with('export_docx_id', $firstExportId);
+            });
+        } catch (StokTidakCukupException $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        }
     }
 
     /**
@@ -354,6 +384,10 @@ class PermintaanBahanController extends Controller
             ->get();
 
         $firstExportId = null;
+
+        try {
+            return DB::transaction(function () use ($pending, $instruktur, $firstExportId) {
+                $this->pastikanStokPermintaanCukup($pending);
 
         foreach ($pending as $permintaan) {
             $permintaan->update([
@@ -386,6 +420,27 @@ class PermintaanBahanController extends Controller
         return redirect()->route('permintaan-bahan.verifikasi')
             ->with('success', 'Semua permintaan oleh instruktur ' . $instruktur . ' telah disetujui.')
             ->with('export_docx_id', $firstExportId);
+            });
+        } catch (StokTidakCukupException $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        }
+    }
+
+    /** Tolak persetujuan batch bila total permintaan per bahan melebihi stok. */
+    private function pastikanStokPermintaanCukup($pending): void
+    {
+        $perBahan = [];
+        foreach ($pending as $permintaan) {
+            if ($permintaan->bahan) {
+                $perBahan[$permintaan->bahan->id] = ($perBahan[$permintaan->bahan->id] ?? 0) + (int) $permintaan->jumlah;
+            }
+        }
+        foreach ($pending as $permintaan) {
+            if ($permintaan->bahan && isset($perBahan[$permintaan->bahan->id])) {
+                StokGuard::pastikanKeluarBahan($permintaan->bahan, $perBahan[$permintaan->bahan->id]);
+                unset($perBahan[$permintaan->bahan->id]);
+            }
+        }
     }
 
     public function exportRequestDocxByInstruktur(string $instruktur)

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\StokTidakCukupException;
+use App\Support\StokGuard;
 use Illuminate\Http\Request;
 use App\Models\BarangPersediaan;
 use App\Models\BarangPersediaanMasuk;
@@ -116,15 +118,18 @@ class BarangPersediaanTransactionController extends Controller
             'keterangan' => 'nullable|string',
         ]);
 
-        // Revert old stock
-        $oldBarang = BarangPersediaan::find($oldBarangId);
-        if ($oldBarang) {
-            $oldBarang->decrement('jumlah', $oldJumlah);
-        }
-
-        // Add new stock
         $newBarang = BarangPersediaan::findOrFail($request->barang_id);
-        $newBarang->increment('jumlah', $request->jumlah);
+        try {
+            DB::transaction(function () use ($oldBarangId, $oldJumlah, $newBarang, $request) {
+                $oldBarang = BarangPersediaan::find($oldBarangId);
+                if ($oldBarang) {
+                    StokGuard::kurangiMaster($oldBarang, (int) $oldJumlah, $oldBarang->nama_barang);
+                }
+                $newBarang->increment('jumlah', $request->jumlah);
+            });
+        } catch (StokTidakCukupException $e) {
+            return redirect()->back()->with('error', $e->getMessage())->withInput();
+        }
         
         $data = [
             'barang_id' => $request->barang_id,
@@ -153,10 +158,16 @@ class BarangPersediaanTransactionController extends Controller
     {
         $transaction = BarangPersediaanMasuk::findOrFail($id);
         
-        // Find the related barang and decrement the stock
         $barang = BarangPersediaan::find($transaction->barang_id);
-        if ($barang) {
-            $barang->decrement('jumlah', $transaction->jumlah);
+        try {
+            DB::transaction(function () use ($barang, $transaction) {
+                if ($barang) {
+                    StokGuard::kurangiMaster($barang, (int) $transaction->jumlah, $barang->nama_barang);
+                }
+                $transaction->delete();
+            });
+        } catch (StokTidakCukupException $e) {
+            return redirect()->back()->with('error', 'Data masuk tidak dapat dihapus. ' . $e->getMessage());
         }
 
         $nama = $transaction->nama_barang;
@@ -168,7 +179,6 @@ class BarangPersediaanTransactionController extends Controller
             'user_agent' => request()->header('User-Agent'),
             'created_at' => now(),
         ]);
-        $transaction->delete();
 
         return redirect()->route('barang-persediaan-transactions.masuk.index')->with('success', 'Transaksi barang persediaan masuk berhasil dihapus dan stok telah diperbarui.');
     }
@@ -245,14 +255,22 @@ class BarangPersediaanTransactionController extends Controller
 
         $createdTransactions = [];
 
-        // Process each selected barang
+        $totalPerBarang = [];
+        foreach ($request->barangs as $barangData) {
+            $totalPerBarang[$barangData['barang_id']] =
+                ($totalPerBarang[$barangData['barang_id']] ?? 0) + (int) $barangData['jumlah'];
+        }
+        foreach ($totalPerBarang as $barangId => $totalDiminta) {
+            $cek = BarangPersediaan::findOrFail($barangId);
+            if ($totalDiminta > $cek->jumlah) {
+                return redirect()->back()->withErrors(['error' => "Stok tidak mencukupi untuk {$cek->nama_barang}. Stok tersedia: {$cek->jumlah}, jumlah diminta: {$totalDiminta}. Stok tidak boleh minus."])->withInput();
+            }
+        }
+
+        try {
+        DB::transaction(function () use ($request, $gambarPath, &$createdTransactions) {
         foreach ($request->barangs as $barangData) {
             $barang = BarangPersediaan::findOrFail($barangData['barang_id']);
-
-            // Validate stock
-            if ($barangData['jumlah'] > $barang->jumlah) {
-                return redirect()->back()->withErrors(['error' => 'Jumlah yang diminta melebihi stok tersedia untuk ' . $barang->nama_barang])->withInput();
-            }
 
             $data = [
                 'barang_id' => $barangData['barang_id'],
@@ -267,8 +285,7 @@ class BarangPersediaanTransactionController extends Controller
             $transaction = BarangPersediaanKeluar::create($data);
             $createdTransactions[] = $transaction;
             
-            // Update barang quantity
-            $barang->decrement('jumlah', $barangData['jumlah']);
+            StokGuard::kurangiMaster($barang, (int) $barangData['jumlah'], $barang->nama_barang);
             
             \Illuminate\Support\Facades\DB::table('activity_logs')->insert([
             'user_id'    => auth()->user()->id,
@@ -278,6 +295,10 @@ class BarangPersediaanTransactionController extends Controller
             'user_agent' => $request->header('User-Agent'),
             'created_at' => now(),
         ]);
+        }
+        });
+        } catch (StokTidakCukupException $e) {
+            return redirect()->back()->withErrors(['error' => $e->getMessage()])->withInput();
         }
 
         $firstTransactionId = !empty($createdTransactions) ? $createdTransactions[0]->id : null;
@@ -317,9 +338,17 @@ class BarangPersediaanTransactionController extends Controller
 
         $barang = BarangPersediaan::findOrFail($request->barang_id);
 
-        // Adjust barang quantity (return old amount, subtract new amount)
-        $barang->increment('jumlah', $oldJumlah);
-        $barang->decrement('jumlah', $request->jumlah);
+        try {
+            DB::transaction(function () use ($transaction, $barang, $oldJumlah, $request) {
+                $lama = BarangPersediaan::find($transaction->barang_id);
+                if ($lama) {
+                    $lama->increment('jumlah', $oldJumlah);
+                }
+                StokGuard::kurangiMaster($barang, (int) $request->jumlah, $barang->nama_barang);
+            });
+        } catch (StokTidakCukupException $e) {
+            return redirect()->back()->with('error', $e->getMessage())->withInput();
+        }
 
         $data = [
             'barang_id' => $request->barang_id,

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\StokTidakCukupException;
+use App\Support\StokGuard;
 use Illuminate\Http\Request;
 use App\Models\BahanMasuk;
 use App\Models\TransaksiBahanMasuk;
@@ -489,8 +491,25 @@ class BahanMasukController extends Controller
         $transaksi = TransaksiBahanMasuk::findOrFail($id);
         $kode = $transaksi->kode_transaksi;
 
+        $items = BahanMasuk::where('transaksi_bahan_id', $transaksi->id)->get();
+        foreach ($items->groupBy(fn ($item) => $item->bahan_id . ':' . $item->paket_id) as $group) {
+            $contoh = $group->first();
+            $sisaMasuk = BahanMasuk::where('paket_id', $contoh->paket_id)
+                ->where('bahan_id', $contoh->bahan_id)
+                ->whereNotIn('id', $items->pluck('id'))
+                ->sum(\Illuminate\Support\Facades\DB::raw('jumlah + COALESCE(sisa_peralihan, 0)'));
+            $totalKeluar = \App\Models\BahanKeluar::where('paket_id', $contoh->paket_id)
+                ->where('bahan_id', $contoh->bahan_id)
+                ->sum('jumlah');
+            if ($sisaMasuk < $totalKeluar) {
+                return redirect()->back()->with('error',
+                    "Record masuk {$kode} tidak dapat dihapus karena stok {$contoh->nama_bahan} akan menjadi minus "
+                    . "(sisa masuk: {$sisaMasuk}, total keluar: {$totalKeluar}). Stok tidak boleh minus.");
+            }
+        }
+
         // Hapus item bahan masuk terkait
-        BahanMasuk::where('transaksi_bahan_id', $transaksi->id)->get()->each->delete();
+        $items->each->delete();
         $transaksi->delete();
 
         \Illuminate\Support\Facades\DB::table('activity_logs')->insert([
@@ -544,6 +563,24 @@ class BahanMasukController extends Controller
         // JIKA SUPER ADMIN: Langsung Update
         if (auth()->user()->isSuperAdmin()) {
             $bahan = Bahan::findOrFail($request->bahan_id);
+
+            // Mengurangi/mindahkan bahan masuk tidak boleh membuat stok lama minus.
+            $sisaMasukLama = BahanMasuk::where('paket_id', $bahanMasuk->paket_id)
+                ->where('bahan_id', $bahanMasuk->bahan_id)
+                ->where('id', '!=', $bahanMasuk->id)
+                ->sum(\Illuminate\Support\Facades\DB::raw('jumlah + COALESCE(sisa_peralihan, 0)'));
+            $masukBaruUntukLama = ((int) $request->bahan_id === (int) $bahanMasuk->bahan_id
+                && (int) $request->paket_id === (int) $bahanMasuk->paket_id)
+                ? (int) $request->jumlah + (int) ($bahanMasuk->sisa_peralihan ?? 0)
+                : 0;
+            $totalKeluarLama = \App\Models\BahanKeluar::where('paket_id', $bahanMasuk->paket_id)
+                ->where('bahan_id', $bahanMasuk->bahan_id)
+                ->sum('jumlah');
+            if ($sisaMasukLama + $masukBaruUntukLama < $totalKeluarLama) {
+                return back()->withInput()->with('error',
+                    "Perubahan tidak dapat disimpan karena stok {$bahanMasuk->nama_bahan} akan menjadi minus "
+                    . "(total keluar: {$totalKeluarLama}). Stok tidak boleh minus.");
+            }
             
             $bahanMasuk->update([
                 'gudang_id' => $bahan->gudang_id,

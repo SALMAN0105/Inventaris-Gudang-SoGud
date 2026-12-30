@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\StokTidakCukupException;
+use App\Support\StokGuard;
 use Illuminate\Http\Request;
 use App\Models\PerlengkapanPelatihan;
 use App\Models\PerlengkapanPelatihanMasuk;
@@ -169,13 +171,19 @@ class PerlengkapanPelatihanTransactionController extends Controller
             'gambar' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg|max:2048',
         ]);
 
-        $oldPerlengkapan = PerlengkapanPelatihan::find($oldPerlengkapanId);
-        if ($oldPerlengkapan) {
-            $oldPerlengkapan->decrement('jumlah', $oldJumlah);
-        }
-
         $newPerlengkapan = PerlengkapanPelatihan::findOrFail($request->perlengkapan_pelatihan_id);
-        $newPerlengkapan->increment('jumlah', $request->jumlah);
+        try {
+            DB::transaction(function () use ($oldPerlengkapanId, $oldJumlah, $newPerlengkapan, $request) {
+                $oldPerlengkapan = PerlengkapanPelatihan::find($oldPerlengkapanId);
+                if ($oldPerlengkapan) {
+                    // Mengurangi stok masuk lama tidak boleh membuat stok minus.
+                    StokGuard::kurangiMaster($oldPerlengkapan, (int) $oldJumlah, $oldPerlengkapan->nama_perlengkapan);
+                }
+                $newPerlengkapan->increment('jumlah', $request->jumlah);
+            });
+        } catch (StokTidakCukupException $e) {
+            return redirect()->back()->with('error', $e->getMessage())->withInput();
+        }
         
         $data = [
             'perlengkapan_pelatihan_id' => $request->perlengkapan_pelatihan_id,
@@ -225,8 +233,15 @@ class PerlengkapanPelatihanTransactionController extends Controller
         $transaction = PerlengkapanPelatihanMasuk::findOrFail($id);
         
         $perlengkapan = PerlengkapanPelatihan::find($transaction->perlengkapan_pelatihan_id);
-        if ($perlengkapan) {
-            $perlengkapan->decrement('jumlah', $transaction->jumlah);
+        try {
+            DB::transaction(function () use ($perlengkapan, $transaction) {
+                if ($perlengkapan) {
+                    StokGuard::kurangiMaster($perlengkapan, (int) $transaction->jumlah, $perlengkapan->nama_perlengkapan);
+                }
+                $transaction->delete();
+            });
+        } catch (StokTidakCukupException $e) {
+            return redirect()->back()->with('error', 'Data masuk tidak dapat dihapus. ' . $e->getMessage());
         }
 
         \Illuminate\Support\Facades\DB::table('activity_logs')->insert([
@@ -238,8 +253,6 @@ class PerlengkapanPelatihanTransactionController extends Controller
         'created_at' => now(),
     ]);
     
-    $transaction->delete();
-
         return redirect()->route('perlengkapan-transactions.masuk.index')->with('success', 'Transaksi perlengkapan masuk berhasil dihapus.');
     }
 
@@ -291,11 +304,12 @@ class PerlengkapanPelatihanTransactionController extends Controller
         $statusBaru = $request->status;
 
         if ($statusLama !== $statusBaru) {
+            try {
             \Illuminate\Support\Facades\DB::transaction(function () use ($transaction, $statusLama, $statusBaru) {
                 $perlengkapan = $transaction->perlengkapanPelatihan;
 
                 if ($perlengkapan && $statusBaru === 'disetujui' && $statusLama !== 'disetujui') {
-                    $perlengkapan->decrement('jumlah', $transaction->jumlah);
+                    StokGuard::kurangiMaster($perlengkapan, (int) $transaction->jumlah, $perlengkapan->nama_perlengkapan);
                 }
                 if ($perlengkapan && $statusLama === 'disetujui' && $statusBaru !== 'disetujui') {
                     $perlengkapan->increment('jumlah', $transaction->jumlah);
@@ -318,6 +332,9 @@ class PerlengkapanPelatihanTransactionController extends Controller
                 'user_agent' => $request->header('User-Agent'),
                 'created_at' => now(),
             ]);
+            } catch (StokTidakCukupException $e) {
+                return redirect()->back()->with('error', $e->getMessage());
+            }
         }
 
         return redirect()->back()->with('success', 'Status verifikasi perlengkapan keluar berhasil diperbarui.');
@@ -331,12 +348,22 @@ class PerlengkapanPelatihanTransactionController extends Controller
             return redirect()->back()->with('error', 'Transaksi sudah diproses sebelumnya.');
         }
 
-        $transaction->update([
-            'status' => 'disetujui',
-            'approved_by' => auth()->user()->id,
-            'tanggal_disetujui' => now(),
-        ]);
-        
+        try {
+            DB::transaction(function () use ($transaction) {
+                $perlengkapan = $transaction->perlengkapanPelatihan;
+                if ($perlengkapan) {
+                    StokGuard::kurangiMaster($perlengkapan, (int) $transaction->jumlah, $perlengkapan->nama_perlengkapan);
+                }
+                $transaction->update([
+                    'status' => 'disetujui',
+                    'approved_by' => auth()->user()->id,
+                    'tanggal_disetujui' => now(),
+                ]);
+            });
+        } catch (StokTidakCukupException $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        }
+
         \Illuminate\Support\Facades\DB::table('activity_logs')->insert([
         'user_id'    => auth()->user()->id,
         'activity'   => 'Menyetujui Perlengkapan Keluar: ' . $transaction->nama_perlengkapan,
@@ -345,11 +372,6 @@ class PerlengkapanPelatihanTransactionController extends Controller
         'user_agent' => request()->header('User-Agent'),
         'created_at' => now(),
     ]);
-
-        $perlengkapan = $transaction->perlengkapanPelatihan;
-        if ($perlengkapan) {
-            $perlengkapan->decrement('jumlah', $transaction->jumlah);
-        }
 
         return redirect()->back()->with('success', 'Transaksi berhasil disetujui.');
     }
@@ -457,12 +479,20 @@ class PerlengkapanPelatihanTransactionController extends Controller
 
         $createdTransactions = [];
 
+        $totalPerPerlengkapan = [];
+        foreach ($request->perlengkapan as $item) {
+            $totalPerPerlengkapan[$item['perlengkapan_pelatihan_id']] =
+                ($totalPerPerlengkapan[$item['perlengkapan_pelatihan_id']] ?? 0) + (int) $item['jumlah'];
+        }
+        foreach ($totalPerPerlengkapan as $perlengkapanId => $totalDiminta) {
+            $cek = PerlengkapanPelatihan::findOrFail($perlengkapanId);
+            if ($totalDiminta > $cek->jumlah) {
+                return redirect()->back()->withErrors(['error' => "Stok tidak mencukupi untuk {$cek->nama_perlengkapan}. Stok tersedia: {$cek->jumlah}, jumlah diminta: {$totalDiminta}. Stok tidak boleh minus."])->withInput();
+            }
+        }
+
         foreach ($request->perlengkapan as $item) {
             $perlengkapan = PerlengkapanPelatihan::findOrFail($item['perlengkapan_pelatihan_id']);
-
-            if ($item['jumlah'] > $perlengkapan->jumlah) {
-                return redirect()->back()->withErrors(['error' => 'Jumlah melebihi stok untuk ' . $perlengkapan->nama_perlengkapan])->withInput();
-            }
 
             $data = [
                 'perlengkapan_pelatihan_id' => $perlengkapan->id,
@@ -534,8 +564,17 @@ class PerlengkapanPelatihanTransactionController extends Controller
         $perlengkapan = PerlengkapanPelatihan::findOrFail($request->perlengkapan_pelatihan_id);
 
         if ($transaction->status === 'disetujui') {
-            $perlengkapan->increment('jumlah', $oldJumlah);
-            $perlengkapan->decrement('jumlah', $request->jumlah);
+            try {
+                DB::transaction(function () use ($transaction, $perlengkapan, $oldJumlah, $request) {
+                    $lama = PerlengkapanPelatihan::find($transaction->perlengkapan_pelatihan_id);
+                    if ($lama) {
+                        $lama->increment('jumlah', $oldJumlah);
+                    }
+                    StokGuard::kurangiMaster($perlengkapan, (int) $request->jumlah, $perlengkapan->nama_perlengkapan);
+                });
+            } catch (StokTidakCukupException $e) {
+                return redirect()->back()->with('error', $e->getMessage())->withInput();
+            }
         }
 
         $data = [

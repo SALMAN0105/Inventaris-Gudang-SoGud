@@ -62,9 +62,19 @@ class HomeController extends Controller
         
         $transaksiTerbaru = $transaksiMasuk->concat($transaksiKeluar)->sortByDesc('tanggal')->take(10);
         
+        // Panel peringatan stok hanya untuk Admin Gudang.
+        $peringatanStok = null;
+        if ($user->isAdminGudang()) {
+            $daftarPeringatan = \App\Support\PeringatanStok::daftar();
+            $peringatanStok = [
+                'ringkasan' => \App\Support\PeringatanStok::ringkasan($daftarPeringatan),
+                'teratas' => $daftarPeringatan->take(5),
+            ];
+        }
+
         return view('home', compact(
             'totalBarang', 'totalBahan', 'totalKejuruan', 'totalBahanMasuk', 'totalBahanKeluar',
-            'bahanMasukBulanIni', 'bahanKeluarBulanIni', 'stokPerBarang', 'stokPerKejuruan', 'transaksiTerbaru'
+            'bahanMasukBulanIni', 'bahanKeluarBulanIni', 'stokPerBarang', 'stokPerKejuruan', 'transaksiTerbaru', 'peringatanStok'
         ));
     }
 }
