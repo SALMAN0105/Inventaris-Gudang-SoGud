@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\AdminGudangKonversiController;
+use App\Http\Controllers\AdminGudangStokController;
 use App\Http\Controllers\AdminGudangTrashController;
 use App\Http\Controllers\Auth\RegisterController;
 use App\Http\Controllers\BahanController;
@@ -240,6 +241,9 @@ Route::middleware('auth')->group(function () {
         Route::get('/admin-gudang/konversi-master/pilih-sheet', [AdminGudangKonversiController::class, 'pilihSheet'])->name('admin-gudang.konversi.pilih-sheet');
         Route::post('/admin-gudang/konversi-master/pratinjau', [AdminGudangKonversiController::class, 'pratinjau'])->name('admin-gudang.konversi.pratinjau');
         Route::post('/admin-gudang/konversi-master/unduh', [AdminGudangKonversiController::class, 'unduh'])->name('admin-gudang.konversi.unduh');
+
+        // Peringatan stok habis/minus (panel dashboard, daftar lengkap via tombol).
+        Route::get('/admin-gudang/peringatan-stok', [AdminGudangStokController::class, 'peringatan'])->name('admin-gudang.peringatan-stok.index');
     });
 
     // --- 5. AKSES KHUSUS SUPER ADMIN ---

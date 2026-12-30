@@ -265,6 +265,47 @@
         </div>
     </div>
 
+    @if(!empty($peringatanStok))
+    <!-- PANEL PERINGATAN STOK (Admin Gudang) -->
+    <div class="row g-4 mb-4">
+        <div class="col-12">
+            <div class="card-modern">
+                <div class="card-body p-4">
+                    <h5 class="section-title">
+                        <i class="fas fa-exclamation-triangle"></i>
+                        Peringatan Stok
+                        <a href="{{ route('admin-gudang.peringatan-stok.index') }}" class="btn btn-sm btn-primary float-end">Lihat Semua</a>
+                    </h5>
+                    <p>
+                        <span class="badge bg-danger">Minus: {{ $peringatanStok['ringkasan']['minus'] }}</span>
+                        <span class="badge bg-warning text-dark">Habis: {{ $peringatanStok['ringkasan']['habis'] }}</span>
+                    </p>
+                    @if($peringatanStok['teratas']->isEmpty())
+                        <p class="mb-0">Tidak ada stok habis atau minus. Aman.</p>
+                    @else
+                        <div class="table-responsive">
+                            <table class="table table-hover mb-0">
+                                <thead><tr><th>Jenis</th><th>Nama</th><th>Kejuruan / Program / Paket</th><th class="text-end">Sisa</th><th>Status</th></tr></thead>
+                                <tbody>
+                                @foreach($peringatanStok['teratas'] as $item)
+                                    <tr>
+                                        <td>{{ ucfirst($item['jenis']) }}</td>
+                                        <td>{{ $item['nama'] }}</td>
+                                        <td>{{ $item['konteks'] ?? '-' }}</td>
+                                        <td class="text-end">{{ $item['stok'] }} {{ $item['satuan'] ?? '' }}</td>
+                                        <td>{{ ucfirst($item['status']) }}</td>
+                                    </tr>
+                                @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @endif
+                </div>
+            </div>
+        </div>
+    </div>
+    @endif
+
     <!-- CHART & TABLE ROW -->
     <div class="row g-4 mb-4">
         <div class="col-lg-8">

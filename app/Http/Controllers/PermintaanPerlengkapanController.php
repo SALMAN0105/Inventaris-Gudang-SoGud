@@ -5,7 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\PermintaanPerlengkapan;
 use App\Models\PerlengkapanPelatihan;
 use App\Models\PerlengkapanPelatihanKeluar;
+use App\Exceptions\StokTidakCukupException;
+use App\Support\StokGuard;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 
 class PermintaanPerlengkapanController extends Controller
@@ -96,6 +99,8 @@ class PermintaanPerlengkapanController extends Controller
 
         $request->validate(['status' => 'required|in:disetujui,ditolak']);
 
+        try {
+            return DB::transaction(function () use ($request, $permintaan) {
         $statusLama = $permintaan->status;
 
         $permintaan->update([
@@ -142,7 +147,7 @@ class PermintaanPerlengkapanController extends Controller
                 $exportId = $keluarTerkait->id;
             }
             if (! $keluarSudahDisetujui) {
-                $perlengkapan->decrement('jumlah', $permintaan->jumlah);
+                StokGuard::kurangiMaster($perlengkapan, (int) $permintaan->jumlah, $perlengkapan->nama_perlengkapan);
             }
         } elseif ($request->status === 'ditolak' && $statusLama === 'disetujui' && $perlengkapan
             && $keluarTerkait && ($keluarTerkait->status ?? 'menunggu') === 'disetujui') {
@@ -158,6 +163,10 @@ class PermintaanPerlengkapanController extends Controller
         return redirect()->back()
             ->with('success', 'Status permintaan perlengkapan diperbarui.')
             ->with('export_docx_id', $exportId);
+            });
+        } catch (StokTidakCukupException $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        }
     }
 
     public function verifikasi()
