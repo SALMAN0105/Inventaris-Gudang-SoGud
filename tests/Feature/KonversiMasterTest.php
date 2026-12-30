@@ -29,6 +29,8 @@ class KonversiMasterTest extends TestCase
         parent::setUp();
         $this->createSchema();
 
+        $this->seedStruktur();
+
         $this->adminGudang = $this->makeUser('ADMIN GUDANG', 'admin', true);
         $this->adminBiasa = $this->makeUser('Admin Biasa', 'admin', false);
         $this->superAdmin = $this->makeUser('Administrator', 'super_admin', false);
@@ -52,12 +54,30 @@ class KonversiMasterTest extends TestCase
             ->assertRedirect(route('admin-gudang.konversi.pilih-sheet'));
 
         // Sheet rekap ditandai tidak ada tabel bahan, dua sheet bahan terdeteksi.
+        // Kejuruan/program dari kop cocok otomatis ke struktur terdaftar dan
+        // dropdown berantai memuat data strukturnya.
         $this->get('/admin-gudang/konversi-master/pilih-sheet')
             ->assertOk()
             ->assertSee('REKAP INVOICE')
             ->assertSee('tidak ada tabel bahan')
             ->assertSee('DAILY MAKE UP 1')
-            ->assertSee('MENJAHIT 1');
+            ->assertSee('MENJAHIT 1')
+            ->assertSee('chain-kejuruan', false)
+            ->assertSee('chain-program', false)
+            ->assertSee('chain-paket', false)
+            ->assertSee('data-terpilih="Tata Kecantikan"', false)
+            ->assertSee('data-terpilih="Daily Make Up"', false)
+            ->assertSee('data-terpilih="Tata Busana"', false)
+            ->assertSee('data-terpilih="Menjahit Dasar"', false)
+            ->assertSee('TEST-KODE-1');
+
+        // Rantai tidak valid (kode paket bukan milik program) ditolak.
+        $this->post('/admin-gudang/konversi-master/pratinjau', [
+            'format' => 'bahan',
+            'sheet' => [
+                1 => ['dipilih' => 1, 'kejuruan' => 'Tata Kecantikan', 'program' => 'Daily Make Up', 'kode_paket' => 'TEST-KODE-2'],
+            ],
+        ])->assertSessionHas('error', fn ($error) => str_contains($error, 'tidak terdaftar di bawah program'));
 
         // Sheet tanpa tabel tidak bisa dipilih.
         $this->post('/admin-gudang/konversi-master/pratinjau', [
@@ -213,6 +233,28 @@ class KonversiMasterTest extends TestCase
         return $rows;
     }
 
+    /** Struktur TEST yang selaras dengan kop file surat jalan contoh. */
+    private function seedStruktur(): void
+    {
+        $struktur = [
+            ['Tata Kecantikan', 'Daily Make Up', 'TEST-KODE-1', 'Paket Make Up 1'],
+            ['Tata Busana', 'Menjahit Dasar', 'TEST-KODE-2', 'Paket Menjahit 1'],
+        ];
+        foreach ($struktur as [$kejuruan, $program, $kode, $namaPaket]) {
+            $kejuruanId = DB::table('kejuruan')->insertGetId([
+                'nama_kejuruan' => $kejuruan, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $programId = DB::table('program_pelatihan')->insertGetId([
+                'kejuruan_id' => $kejuruanId, 'nama_program' => $program,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            DB::table('paket')->insert([
+                'program_pelatihan_id' => $programId, 'kode_paket' => $kode,
+                'nama_paket' => $namaPaket, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+    }
+
     private function makeUser(string $name, string $role, bool $isAdminGudang): User
     {
         return User::create([
@@ -253,6 +295,36 @@ class KonversiMasterTest extends TestCase
             $table->string('ip_address')->nullable();
             $table->string('user_agent')->nullable();
             $table->timestamp('created_at')->nullable();
+        });
+
+        Schema::create('kejuruan', function (Blueprint $table) {
+            $table->id();
+            $table->string('kode_kejuruan')->nullable();
+            $table->string('nama_kejuruan');
+            $table->text('deskripsi')->nullable();
+            $table->timestamp('deleted_at')->nullable();
+            $table->unsignedBigInteger('deleted_by')->nullable();
+            $table->timestamps();
+        });
+        Schema::create('program_pelatihan', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('kejuruan_id')->nullable();
+            $table->string('kode_program')->nullable();
+            $table->string('nama_program');
+            $table->text('deskripsi')->nullable();
+            $table->timestamp('deleted_at')->nullable();
+            $table->unsignedBigInteger('deleted_by')->nullable();
+            $table->timestamps();
+        });
+        Schema::create('paket', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('program_pelatihan_id')->nullable();
+            $table->string('kode_paket')->nullable();
+            $table->string('nama_paket')->nullable();
+            $table->text('deskripsi')->nullable();
+            $table->timestamp('deleted_at')->nullable();
+            $table->unsignedBigInteger('deleted_by')->nullable();
+            $table->timestamps();
         });
 
         // Dibutuhkan view composer layout/sidebar.

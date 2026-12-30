@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\KonversiStruktur;
 use App\Support\MasterFormatConverter;
 use App\Support\SuratJalanExcelParser;
 use App\Support\SuratJalanPhotoReader;
@@ -104,9 +105,24 @@ class AdminGudangKonversiController extends Controller
                 ->with('error', 'Upload file Excel atau foto surat jalannya dulu.');
         }
 
+        $struktur = KonversiStruktur::struktur();
+
+        // Kejuruan dan program dari kop dicocokkan otomatis ke
+        // struktur terdaftar supaya dropdown langsung terisi.
+        $sheets = collect($data['sheets'])->map(function ($sheet) use ($struktur) {
+            $sheet['cocok'] = KonversiStruktur::cocokkanKop(
+                $sheet['kejuruan'] ?? null,
+                $sheet['program'] ?? null,
+                $struktur
+            );
+
+            return $sheet;
+        })->all();
+
         return view('admin_gudang.konversi.pilih_sheet', [
             'sumber' => $data['sumber'],
-            'sheets' => $data['sheets'],
+            'sheets' => $sheets,
+            'struktur' => $struktur,
             'formats' => MasterFormatConverter::formats(),
             'kategoriPersediaan' => MasterFormatConverter::KATEGORI_PERSEDIAAN,
         ]);
@@ -163,13 +179,17 @@ class AdminGudangKonversiController extends Controller
 
             if ($format !== 'persediaan') {
                 if ($meta['kejuruan'] === '') {
-                    $errors[] = "Sheet \"{$sheet['nama_sheet']}\": kejuruan wajib diisi.";
+                    $errors[] = "Sheet \"{$sheet['nama_sheet']}\": kejuruan wajib dipilih.";
                 }
                 if ($meta['program'] === '') {
-                    $errors[] = "Sheet \"{$sheet['nama_sheet']}\": program pelatihan wajib diisi.";
+                    $errors[] = "Sheet \"{$sheet['nama_sheet']}\": program pelatihan wajib dipilih.";
                 }
                 if ($meta['kode_paket'] === '') {
-                    $errors[] = "Sheet \"{$sheet['nama_sheet']}\": kode paket wajib diisi (tiap sheet kodenya sendiri).";
+                    $errors[] = "Sheet \"{$sheet['nama_sheet']}\": kode paket wajib dipilih (tiap sheet kodenya sendiri).";
+                }
+                if ($meta['kejuruan'] !== '' && $meta['program'] !== '' && $meta['kode_paket'] !== ''
+                    && ! KonversiStruktur::rantaiValid($meta['kejuruan'], $meta['program'], $meta['kode_paket'], KonversiStruktur::struktur())) {
+                    $errors[] = "Sheet \"{$sheet['nama_sheet']}\": kode paket {$meta['kode_paket']} tidak terdaftar di bawah program {$meta['program']} (kejuruan {$meta['kejuruan']}). Pilih dari dropdown supaya selaras dengan struktur pelatihan.";
                 }
             }
 
