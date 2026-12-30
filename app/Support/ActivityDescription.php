@@ -361,6 +361,9 @@ class ActivityDescription
             '#^admin-gudang/data-terhapus/hapus-permanen$#',
             '#^admin-gudang/data-terhapus/[^/]+/\d+/hapus-permanen$#',
             '#^permintaan-bahan/delete-all$#',
+            // Konversi ke format master: hanya unduhan yang dicatat,
+            // dan itu dicatat rinci oleh controller-nya.
+            '#^admin-gudang/konversi-master/(baca-excel|baca-foto|pratinjau|unduh)$#',
         ];
 
         foreach ($patterns as $pattern) {
