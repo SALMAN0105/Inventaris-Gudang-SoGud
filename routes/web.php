@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\ActivityLogController;
+use App\Http\Controllers\AdminGudangKonversiController;
 use App\Http\Controllers\AdminGudangTrashController;
 use App\Http\Controllers\Auth\RegisterController;
 use App\Http\Controllers\BahanController;
@@ -231,6 +232,14 @@ Route::middleware('auth')->group(function () {
         Route::get('/admin-gudang/data-terhapus/{type}/{id}', [AdminGudangTrashController::class, 'show'])->name('admin-gudang.trash.show');
         Route::post('/admin-gudang/data-terhapus/{type}/{id}/hapus-permanen', [AdminGudangTrashController::class, 'forceDelete'])->name('admin-gudang.trash.force-delete');
         Route::post('/admin-gudang/data-terhapus/{type}/{id}/restore', [AdminGudangTrashController::class, 'restore'])->name('admin-gudang.trash.restore');
+
+        // Konversi Excel/foto surat jalan ke format master siap impor.
+        Route::get('/admin-gudang/konversi-master', [AdminGudangKonversiController::class, 'index'])->name('admin-gudang.konversi.index');
+        Route::post('/admin-gudang/konversi-master/baca-excel', [AdminGudangKonversiController::class, 'bacaExcel'])->name('admin-gudang.konversi.baca-excel');
+        Route::post('/admin-gudang/konversi-master/baca-foto', [AdminGudangKonversiController::class, 'bacaFoto'])->name('admin-gudang.konversi.baca-foto');
+        Route::get('/admin-gudang/konversi-master/pilih-sheet', [AdminGudangKonversiController::class, 'pilihSheet'])->name('admin-gudang.konversi.pilih-sheet');
+        Route::post('/admin-gudang/konversi-master/pratinjau', [AdminGudangKonversiController::class, 'pratinjau'])->name('admin-gudang.konversi.pratinjau');
+        Route::post('/admin-gudang/konversi-master/unduh', [AdminGudangKonversiController::class, 'unduh'])->name('admin-gudang.konversi.unduh');
     });
 
     // --- 5. AKSES KHUSUS SUPER ADMIN ---

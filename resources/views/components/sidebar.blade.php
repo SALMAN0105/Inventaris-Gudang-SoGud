@@ -180,6 +180,12 @@
                 <p>Data Terhapus</p>
               </a>
             </li>
+            <li class="nav-item {{ request()->routeIs('admin-gudang.konversi.*') ? 'active' : '' }}">
+              <a href="{{ route('admin-gudang.konversi.index') }}">
+                <i class="fas fa-file-excel"></i>
+                <p>Konversi ke Format Master</p>
+              </a>
+            </li>
             @endif
         @endif
 
